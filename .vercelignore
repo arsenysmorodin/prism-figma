@@ -1,0 +1,6 @@
+.runtime
+.env*
+.git
+supabase
+tests
+node_modules

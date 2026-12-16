@@ -1,0 +1,54 @@
+*{box-sizing:border-box}
+body{margin:auto;max-width:1280px;padding:0 6vw;color:#111625;background:#fafbfe;font:16px/1.5 -apple-system,BlinkMacSystemFont,Inter,Arial,sans-serif}
+a{color:inherit;text-decoration:none}
+a:hover{color:#254df1}
+header,footer,nav,.logo,.eyebrow,.download{display:flex;align-items:center}
+header,footer{justify-content:space-between;padding:28px 0}
+nav{gap:32px;font-size:15px;font-weight:500}
+.logo{font-size:22px;font-weight:850;letter-spacing:-1.3px;gap:10px}
+.logo img{width:36px}
+.hero{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:28px;padding:42px 0 74px;min-height:530px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(46px,5.15vw,76px);letter-spacing:-.066em;line-height:1.025;margin:24px 0}
+em{font-style:normal;color:#244bf2}
+.eyebrow{font-size:11px;font-weight:720;letter-spacing:.115em;gap:9px}
+.eyebrow span{width:9px;height:9px;border-radius:50%;background:#27b47b}
+p{color:#535d70}
+.copy p{font-size:18px;max-width:415px;line-height:1.55}
+.download{background:#244bf2;color:white;padding:16px 26px;gap:12px;border-radius:13px;font-weight:600;margin:30px 0 12px;width:fit-content;box-shadow:0 5px 14px #163fdb21}
+.download:hover{color:white;background:#1234c9}
+small{font-size:13px;color:#626d80}
+.art{position:relative;isolation:isolate;aspect-ratio:1.14;container-type:inline-size;background:radial-gradient(#c1cee7 1px,transparent 1.4px) center/18px 18px;mask-image:radial-gradient(ellipse 74% 68%,black 62%,transparent 98%)}
+.frame{position:absolute;top:17%;left:29%;width:42%;height:66%;border-radius:2.8cqw;background:#c9f4b8;color:#152f28;padding:4cqw;text-align:center;box-shadow:0 2cqw 6cqw #101e3c22;overflow:hidden}
+.frame b{display:block;font-size:2cqw;letter-spacing:.04em;margin-bottom:.8cqw}
+.frame strong,.frame span{display:block;line-height:1.1}
+.frame strong{font-size:6.6cqw;letter-spacing:-.07em;font-weight:750}
+.frame span{font-size:2.35cqw;letter-spacing:-.02em;margin-top:1cqw}
+.bottle{position:absolute;top:38%;left:34%;width:32%;height:55%;border-radius:15% 15% 21% 21% / 7% 7% 8% 8%;background:linear-gradient(90deg,#121e19,#3c574c 10%,#658076 24%,#415d51 40%,#23392f 68%,#17261e 88%,#35483c);box-shadow:1cqw 2cqw 2.4cqw #243d3555,inset 0 -1.3cqw 1cqw #13201b88;transform:rotate(14deg)}
+.bottle:before{content:"";position:absolute;left:-3%;width:106%;height:25%;top:-2%;background:linear-gradient(90deg,#111815,#2a3630 12%,#48564e 25%,#1c2922 64%,#111913 90%,#2c3730);border-radius:14% 14% 4% 4%/20% 20% 10% 10%;border-bottom:.52cqw solid #0d1515;box-shadow:0 .45cqw #c6d5c9,inset 0 .45cqw #536057}
+.bottle:after{content:"NORD";position:absolute;inset:auto 0 14%;font:bold 1.38cqw Arial;letter-spacing:.12em;color:#e3ebdf}
+.side{top:22%;width:35%;height:57%;text-align:left;padding:3.8cqw}
+.side b{margin-bottom:2cqw}
+.side strong{font-size:5.7cqw}
+.left{left:5%;background:#ffb69e;color:#5a200f;transform:rotate(-13deg)}
+.left .bottle{transform:scale(1.6) rotate(-26deg);top:59%;left:25%;filter:hue-rotate(200deg) saturate(1.4)}
+.right{left:60%;color:#222957;background:#acc7ff;transform:rotate(13deg);text-align:right}
+.right .bottle{top:58%;left:39%;transform:scale(1.6) rotate(22deg);filter:hue-rotate(90deg)}
+.center{outline:.38cqw solid #255aff;outline-offset:1cqw}
+.cursor{position:absolute;left:67%;top:71%;color:#fff}
+.cursor i{position:absolute;left:5cqw;top:6.3cqw;padding:1.1cqw 2.1cqw;background:#2854ef;border-radius:1.3cqw;font:600 2.7cqw/1.2 Arial;transform:rotate(-5deg)}
+.cursor svg{width:7cqw;height:8cqw}
+#install,footer{border-top:1px solid #dae0ed}
+#install{padding:34px 0 48px}
+h2{font-size:32px;letter-spacing:-1.3px}
+ol{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;padding:0;margin:26px 0 0;gap:42px;counter-reset:step}
+li:before{counter-increment:step;content:"0" counter(step);font-size:13px;font-weight:700;color:#244bf2}
+h3{font-size:19px;letter-spacing:-.5px;margin:6px 0}
+li p{font-size:15px}
+code{font-size:13px}
+footer{font-size:14px;color:#535d70;gap:16px}
+.policy{max-width:720px;margin:52px auto 100px}
+.policy h1{font-size:48px}
+.policy h2{margin:32px 0 8px;font-size:24px}
+.policy a{color:#244bf2}
+@media(max-width:800px){.hero{grid-template-columns:1fr;padding:34px 0 44px;gap:18px}.art{width:min(100%,480px);margin:auto}ol{grid-template-columns:1fr;gap:24px}.copy p{font-size:17px}nav{gap:16px;font-size:14px}.logo{font-size:19px}.logo img{width:30px}header{padding:20px 0}footer{font-size:13px;flex-wrap:wrap}.policy h1{font-size:34px;overflow-wrap:anywhere}}

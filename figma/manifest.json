@@ -1,0 +1,22 @@
+{
+  "name": "PRISM — Фото для Ozon и WB",
+  "id": "1715037020167220940",
+  "api": "1.0.0",
+  "main": "code.js",
+  "capabilities": [],
+  "enableProposedApi": false,
+  "documentAccess": "dynamic-page",
+  "editorType": [
+    "figma"
+  ],
+  "ui": "ui.html",
+  "networkAccess": {
+    "allowedDomains": [
+      "https://api-seller.ozon.ru",
+      "https://content-api.wildberries.ru",
+      "https://prism-figma.vercel.app",
+      "https://ecymyxemqbzyyryhtupl.supabase.co"
+    ],
+    "reasoning": "Ключи передаются только соответствующим API Ozon и WB. Для временных ссылок Vercel получает размер файла, Supabase получает JPG после подтверждения."
+  }
+}

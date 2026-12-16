@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<style>
+:root{color-scheme:light;--paper:#fff;--ink:#181b25;--muted:#606979;--line:#dfe3e9;--well:#f3f5f9;--blue:#2554df;--alert:#b42d1d;--tip:#edf2ff;--green:#16825c}
+.figma-dark{color-scheme:dark;--paper:#25262b;--ink:#f7f8fe;--muted:#b0b6c5;--line:#464854;--well:#343740;--blue:#90afff;--alert:#ff9986;--tip:#303953;--green:#7edfb6}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:13px/1.42 Inter,-apple-system,BlinkMacSystemFont,sans-serif;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+[hidden]{display:none!important}
+button,input,select{color:inherit;font:inherit}
+button,select,input[type=checkbox],label{cursor:pointer}
+button,select,input{border:1px solid var(--line);background:var(--paper);height:36px;border-radius:8px;padding:0 10px;min-width:0}
+button{font-weight:550}
+button:hover:not(:disabled){background:var(--well)}
+button:disabled{opacity:.48;cursor:default}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+input::placeholder{color:var(--muted);opacity:.9}
+input[type=checkbox]{width:16px;height:16px;accent-color:#2554df;margin:0;flex-shrink:0}
+h1,h2,p{margin:0}
+h1{font-size:19px;letter-spacing:-.6px;font-weight:650}
+h2{font-size:13px;font-weight:630}
+p,.sub,small{font-size:12px;color:var(--muted)}
+.row,header,footer,.line,.market,.tools{display:flex;align-items:center;gap:8px}
+header,footer,.line{justify-content:space-between}
+header{padding:14px 18px 10px}
+main{overflow:auto;padding:0 18px 16px;flex:1;scrollbar-width:thin}
+footer{border-top:1px solid var(--line);padding:13px 18px}
+footer button{height:42px}
+.tools{gap:4px}
+.icon,.link{height:30px;display:inline-flex;align-items:center;justify-content:center;border:0;padding:0 7px;gap:6px;color:var(--muted);font-size:12px}
+.link{color:var(--blue)}
+.icon svg{width:16px;height:16px;stroke-width:1.6;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#state:before{content:'';width:7px;height:7px;border-radius:100%;background:var(--muted)}
+#state.online:before{background:var(--green)}
+button.primary{background:#2454df;border-color:transparent;color:#fff;flex:1;font-weight:600}
+button.primary:hover:not(:disabled){background:#1846cd}
+.primary.replace{background:#b93422}
+#strip{display:flex;gap:9px;overflow-x:auto;scrollbar-width:thin;min-height:161px;padding:3px 0 6px;align-items:center}
+#strip:empty{display:none}
+figure{flex:none;margin:0;position:relative;width:104px;cursor:grab}
+figure img{width:104px;height:138px;display:block;object-fit:contain;background:var(--well);border-radius:7px;border:1px solid var(--line);pointer-events:none}
+figcaption{margin-top:5px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+figure b{position:absolute;top:6px;left:6px;background:#181e30cc;color:white;padding:2px 6px;border-radius:4px;font-size:11px}
+figure div{display:none;position:absolute;bottom:26px;left:5px;right:5px;justify-content:space-between}
+figure:hover div,figure:focus-within div{display:flex}
+figure button{height:25px;padding:0 7px;border-radius:5px;box-shadow:0 1px 4px #0002}
+figure.over{box-shadow:inset 3px 0 0 var(--blue)}
+#empty{padding:18px;text-align:center;border:1px dashed var(--line);border-radius:12px;background:var(--well);margin:5px 0 12px}
+#empty svg{margin-bottom:5px}
+#empty p{margin:4px 0}
+#export{margin-top:3px;min-height:30px}
+#width{height:30px;font-size:12px}
+section{margin-top:17px}
+.market{margin:8px 0;display:grid;grid-template-columns:108px 1fr;gap:8px}
+.market label{font-weight:600;display:flex;align-items:center;gap:9px}
+.mark{padding:4px 7px;border-radius:6px;font-size:12px;font-weight:750;letter-spacing:-.4px;min-width:44px;text-align:center}
+.ozon{background:#e6f0ff;color:#0055d9}
+.wb{background:#f9e7fb;color:#9c168e}
+.market input[type=text]{flex:1;width:100%}
+.market select{padding:0 5px;font-size:12px}
+.market:has(:not(:checked)[type=checkbox]) .row{opacity:.55}
+#mode{display:flex;gap:3px;padding:3px;border-radius:10px;margin:8px 0;background:var(--well)}
+#mode button{flex:1;height:32px;border:1px solid transparent;background:none;color:var(--muted)}
+#mode button[aria-pressed=true]{border-color:var(--line);box-shadow:0 1px 3px #18223b12;color:var(--ink);background:var(--paper)}
+#mode #replace[aria-pressed=true],.warning{color:var(--alert)}
+#notice{margin-top:12px;padding:10px 12px;background:var(--well);border-radius:8px;line-height:1.45;overflow-wrap:anywhere;font-size:12px}
+#notice:empty{display:none}
+#notice.warning{background:color-mix(in srgb,var(--alert) 7%,var(--paper))}
+#settings p{margin:8px 0 16px}
+#settings .line,article{padding:13px 0;border-top:1px solid var(--line)}
+article h2{margin:6px 0 3px;font-size:14px;overflow-wrap:anywhere}
+article p{overflow-wrap:anywhere}
+article .summary{margin-top:6px;font-weight:550}
+#selection:has(#refresh[hidden]) #strip{min-height:118px}
+#selection:has(#refresh[hidden]) figure{width:75px}
+#selection:has(#refresh[hidden]) img{width:75px;height:100px}
+#plans article{padding:10px 0}
+#review label{margin-top:10px;align-items:flex-start;font-size:12px}
+#review input{margin-top:1px}
+#relay{background:var(--tip);border-radius:9px;padding:11px}
+#outcome{font-size:12px}
+#outcome p{margin:5px 0}
+#settings .line{justify-content:flex-start;padding-bottom:6px;font-size:12px}
+#settings .line button{margin-left:auto}
+#settings .inputs{display:flex;gap:7px;margin-bottom:14px}
+#settings input:not([type=checkbox]){width:100%;flex:1;cursor:text}
+#settings #client{max-width:126px}
+#settings .note{background:var(--tip);padding:13px;border-radius:10px;margin-top:18px}
+#settings .note p{margin:6px 0 0}
+#settings .note label{font-weight:600}
+#erase{margin:12px auto 0;display:flex;color:var(--alert)}
+#settings .intro{font-size:13px;line-height:1.55}
+#settings .note a{color:var(--blue)}
+</style>
+<header>
+  <h1 id="heading">Фото карточки</h1>
+  <div class="tools">
+    <button class="icon" id="state">Сервис</button>
+    <button id="settingsBtn" class="icon" title="Подключение площадок" aria-label="Настройки">
+      <svg viewBox="0 0 20 20"><path d="M2 5h3m4 0h9M2 15h9m4 0h3"/><circle cx="7" cy="5" r="2.3"/><circle cx="13" cy="15" r="2.3"/></svg>
+    </button>
+  </div>
+</header>
+<main>
+  <div id="selection">
+    <div class="line"><h2 id="count">Выделение в Figma</h2><button class="link" id="refresh">Обновить</button></div>
+    <div id="strip"></div>
+    <div id="empty">
+      <svg width="81" height="59" viewBox="0 0 81 59" fill="none" aria-hidden="true">
+        <rect x="7" y="11" width="29" height="39" rx="4" transform="rotate(-10 7 11)" stroke="#91A4D4" stroke-width="1.5" fill="#dce6fc"/>
+        <rect x="28" y="6" width="32" height="43" rx="3" fill="#fff" stroke="#3565DE" stroke-width="1.6"/>
+        <path d="M32 42V29l8-8 8 10 4-4 4 5v10z" fill="#a9c2ff"/><circle cx="50" cy="16" r="4" fill="#3565DE"/>
+        <path d="m51 36 20 8-8 3 5 8-4 2-5-8-5 6Z" fill="#1A2753" stroke="#fff" stroke-width="1.5"/>
+      </svg>
+      <h2>Выделите фреймы на холсте</h2>
+      <p>Один фрейм — одно фото. Можно выбрать до 30.</p>
+    </div>
+    <div class="line" id="export"><span class="sub" id="info">JPG · без обрезки</span>
+      <select id="width" aria-label="Ширина JPG">
+        <option value="0">Исходный размер</option><option value="900">Ширина 900 px</option>
+        <option value="1200" selected>Ширина 1200 px</option><option value="1500">Ширина 1500 px</option>
+        <option value="1800">Ширина 1800 px</option>
+      </select>
+    </div>
+  </div>
+  <div id="editor">
+    <section>
+      <div class="line"><h2>Куда загрузить</h2><small>Одна или обе площадки</small></div>
+      <div class="market">
+        <label><input type="checkbox" id="ozon"><span class="mark ozon">Ozon</span></label>
+        <div class="row"><select id="kind" aria-label="Идентификатор Ozon"><option value="offer">Артикул</option><option value="sku">SKU</option></select>
+          <input id="offer" type="text" placeholder="Артикул продавца" aria-label="Товар Ozon" maxlength="256"></div>
+      </div>
+      <div class="market">
+        <label><input type="checkbox" id="wb"><span class="mark wb">WB</span></label>
+        <div class="row"><input id="nm" type="text" inputmode="numeric" placeholder="Артикул WB (nmID)" aria-label="Артикул WB"></div>
+      </div>
+    </section>
+    <section>
+      <h2>Как загрузить</h2>
+      <div id="mode"><button id="append" aria-pressed="true">Добавить в конец</button><button id="replace" aria-pressed="false">Заменить все</button></div>
+      <p id="modeInfo">Текущие фото останутся на своих местах.</p>
+    </section>
+  </div>
+  <div id="review" hidden>
+    <div id="plans"></div>
+    <p id="ratio"></p>
+    <label class="row warning" id="destructive"><input id="confirmed" type="checkbox">Заменить все старые фото выбранными фреймами</label>
+    <label class="row" id="relay"><input id="shared" type="checkbox"><span id="relayText"></span></label>
+  </div>
+  <div id="settings" hidden>
+    <p class="intro">Подключите одну или обе площадки. Ключи отправляются только в API соответствующей площадки. Отдельный аккаунт не нужен.</p>
+    <div class="line"><span class="mark ozon">Ozon</span><span>Доступ к карточкам и фото</span>
+      <button class="link" id="ozonClear" hidden>Убрать</button></div>
+    <div class="inputs">
+      <input id="client" type="text" autocomplete="off" inputmode="numeric" placeholder="Client-Id" aria-label="Client-Id Ozon" maxlength="25">
+      <input id="apiKey" type="password" autocomplete="off" placeholder="Api-Key" aria-label="Api-Key Ozon" maxlength="512">
+    </div>
+    <div class="line"><span class="mark wb">WB</span><span>«Контент» с правом записи</span>
+      <button class="link" id="wbClear" hidden>Убрать</button></div>
+    <div class="inputs"><input id="token" autocomplete="off" type="password" placeholder="Базовый токен WB" aria-label="Токен WB" maxlength="4096"></div>
+    <p>Права проверяются при обращении к карточке. Для смены ключа введите новый в пустое поле.</p>
+    <div class="note">
+      <label class="row"><input type="checkbox" id="remember" checked>Запомнить на этом компьютере</label>
+      <p id="memory">Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.</p>
+      <p><a href="https://prism-figma.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer">Как обрабатываются фото и ключи</a></p>
+    </div>
+    <button class="link" id="erase" hidden>Удалить все ключи с компьютера</button>
+  </div>
+  <div id="outcome" hidden></div>
+  <div id="notice" role="status" aria-live="polite"></div>
+</main>
+<footer><button id="back" hidden>Назад</button><button class="primary" id="action">Проверить карточки</button></footer>
+<script>
+/* INLINE_MODULES */
+const $ = id => document.getElementById(id)
+const send = message => parent.postMessage({ pluginMessage:message }, '*')
+const labels = { ozon:'Ozon', wb:'WB' }
+let keys={}, saved=false, nextKeys={}, storageReply, storageFailed=false
+let account={}, screen='settings', busy=false, mode='append'
+const connected = () => !!(account.ozon || account.wb)
+const fields = ['client','apiKey','token']
+function resetInputs() { for(const id of fields) $(id).value='' }
+function memoryText() {
+  $('memory').textContent=$('remember').checked
+    ? 'Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.'
+    : 'Ключи будут доступны до закрытия плагина. После нажатия «Продолжить» сохранённая копия будет удалена.'
+}
+function placeholders() {
+  $('client').placeholder=nextKeys.client ? 'ID ··'+nextKeys.client.slice(-3) : 'Client-Id'
+  $('apiKey').placeholder=nextKeys.apiKey ? 'Ключ добавлен' : 'Api-Key'
+  $('token').placeholder=nextKeys.token ? 'Токен добавлен' : 'Базовый токен WB'
+  $('wbClear').hidden=!nextKeys.token
+  $('ozonClear').hidden=!nextKeys.client
+  $('erase').hidden=!connected()
+  $('erase').textContent=saved ? 'Удалить все ключи с компьютера' : 'Сбросить ключи сеанса'
+  memoryText()
+}
+function setup() {
+  nextKeys={...keys}
+  resetInputs()
+  $('remember').checked=saved || (!connected() && !storageFailed)
+  placeholders()
+  switchTo('settings')
+}
+function activate(value,remember) {
+  keys=value
+  saved=remember
+  account={ozon:!!(keys.client && keys.apiKey),wb:!!keys.token}
+  $('ozon').checked=account.ozon
+  $('wb').checked=account.wb
+  resetInputs()
+  nextKeys={}
+  if(connected()) edit()
+  else setup()
+}
+async function storeKeys(clear=false) {
+  const value=clear ? {} : {...nextKeys}
+  if(!clear) {
+    for(const id of fields) if($(id).value.trim()) value[id]=$(id).value.trim()
+    if(Boolean(value.client)!==Boolean(value.apiKey)) throw Error('Для Ozon укажите и Client-Id, и Api-Key.')
+    if(value.client && !/^[1-9]\d*$/.test(value.client)) throw Error('Client-Id должен состоять из цифр.')
+    if(value.token) validateWbToken(value.token)
+    if(!value.apiKey && !value.token) throw Error('Подключите хотя бы одну площадку.')
+    if([value.token,value.apiKey].some(v=>v && !/^[!-~]+$/.test(v))) throw Error('В ключе есть пробелы или недопустимые символы.')
+  }
+  const remember=!clear && $('remember').checked
+  if(remember || saved || clear) {
+    const ok=await new Promise(resolve=>{storageReply=resolve;send({type:'remember',keys:remember?value:null})})
+    if(!ok) throw Error(remember?'Не удалось записать ключи. Снимите галочку для работы в текущем сеансе.':'Не удалось удалить ключи с компьютера. Повторите попытку.')
+  }
+  activate(value,remember)
+  notice(clear?'Ключи удалены.':remember?'Ключи сохранены в Figma на этом компьютере.':'Ключи доступны до закрытия плагина.')
+}
+let version, nodes = [], selectedError = '', draft, files, options, results, drag, pending
+const cards = () => ['ozon','wb'].filter(p => $(p).checked)
+function notice(text = '', warning = false) {
+  $('notice').textContent = text
+  $('notice').className = warning ? 'warning' : ''
+  if (text) $('notice').scrollIntoView({block:'nearest'})
+}
+function make(tag, text, css) {
+  const el = document.createElement(tag)
+  if (text != null) el.textContent = text
+  if (css) el.className = css
+  return el
+}
+function draw() {
+  const paired = connected()
+  const edit = screen === 'edit', review = screen === 'review', settings = screen === 'settings'
+  $('heading').textContent = { edit:'Фото карточки', review:'Перед загрузкой', settings:'Ключи площадок', result:'Результат отправки' }[screen]
+  $('state').textContent = paired ? [account.ozon?'Ozon':'',account.wb?'WB':''].filter(Boolean).join(' + ') : 'Первый запуск'
+  $('state').classList.toggle('online', !!paired)
+  $('state').disabled = $('settingsBtn').disabled = busy || settings || review || screen === 'result'
+  $('selection').hidden = !edit && !review
+  $('editor').hidden = !edit
+  $('review').hidden = !review
+  $('settings').hidden = !settings
+  $('outcome').hidden = screen !== 'result'
+  $('refresh').hidden = $('export').hidden = !edit
+  $('back').hidden = edit || (settings && !paired)
+  $('back').disabled = busy
+  $('back').textContent = screen === 'result' ? 'Готово' : 'Назад'
+  $('settings').inert = busy
+  $('editor').inert = busy
+  $('width').disabled = $('refresh').disabled = busy
+  $('review').inert = busy
+  const action = $('action')
+  action.classList.toggle('replace', review && mode === 'replace')
+  action.disabled = busy
+  if (busy) action.textContent = 'Подождите…'
+  else if (settings) action.textContent = $('remember').checked ? 'Сохранить и продолжить' : 'Продолжить'
+  else if (review) {
+    action.textContent = mode === 'replace' ? 'Заменить все фото' : 'Добавить в конец'
+    action.disabled = (mode === 'replace' && !$('confirmed').checked) || (draft.relay && !$('shared').checked)
+  } else if (screen === 'result') action.textContent = 'Проверить результат'
+  else {
+    const missing = cards().filter(p=> !account[p])
+    action.textContent = missing.length ? 'Подключить ' + missing.map(p=>labels[p]).join(' и ') :
+      cards().length === 1 ? 'Проверить карточку' : 'Проверить карточки'
+    action.disabled = !missing.length && (!nodes.length || !cards().length)
+  }
+}
+function switchTo(next) {
+  screen = next
+  notice()
+  document.querySelector('main').scrollTop = 0
+  draw()
+}
+function move(i,to) {
+  if (busy || screen !== 'edit' || to < 0 || to >= nodes.length) return
+  nodes.splice(to,0,nodes.splice(i,1)[0])
+  thumbnails()
+  $('strip').children[to].focus()
+}
+function thumbnails() {
+  const strip = $('strip')
+  strip.replaceChildren()
+  $('count').textContent = nodes.length ? 'Фото · ' + nodes.length : 'Выделение в Figma'
+  $('empty').hidden = !!nodes.length
+  $('info').textContent = nodes.length > 1 ? 'Перетащите для смены порядка' : 'JPG · без обрезки'
+  nodes.forEach((n,i)=>{
+    const fig = make('figure')
+    const img = make('img')
+    img.alt = n.name
+    if (n.data) img.src = 'data:image/jpeg;base64,' + n.data
+    fig.title = n.name + ' · ' + Math.round(n.width) + ' × ' + Math.round(n.height)
+    fig.append(img,make('b',i+1),make('figcaption',n.name))
+    if (screen === 'edit' && nodes.length > 1) {
+      fig.tabIndex = 0
+      fig.draggable = true
+      fig.ondragstart = e=>{drag=i;e.dataTransfer.setData('text/plain',String(i))}
+      fig.ondragover = e=>{e.preventDefault();fig.classList.add('over')}
+      fig.ondragleave = ()=>fig.classList.remove('over')
+      fig.ondrop = e=>{e.preventDefault();if(Number.isInteger(drag))move(drag,i)}
+      fig.ondragend = ()=>{drag=null}
+      fig.onkeydown = e=>{if (e.key==='ArrowLeft')move(i,i-1);if(e.key==='ArrowRight')move(i,i+1)}
+      const buttons = make('div')
+      for (const direction of [-1,1]) {
+        const button = make('button',direction===1?'→':'←')
+        button.title = direction===1?'Правее':'Левее'
+        button.disabled = !nodes[i+direction]
+        button.onclick = ()=>move(i,i+direction)
+        buttons.append(button)
+      }
+      fig.append(buttons)
+    }
+    strip.append(fig)
+  })
+}
+function choose(value) {
+  mode=value
+  $('append').setAttribute('aria-pressed',value==='append')
+  $('replace').setAttribute('aria-pressed',value==='replace')
+  $('modeInfo').textContent = value==='append' ? 'Текущие фото останутся на своих местах.' :
+    'Старые фото будут удалены. Первое новое фото станет главным.'
+  $('modeInfo').classList.toggle('warning',value==='replace')
+}
+function review() {
+  switchTo('review')
+  thumbnails()
+  $('plans').replaceChildren()
+  for (const p of draft.plans) {
+    const row = make('article')
+    const line = make('div',null,'line')
+    line.append(make('span',labels[p.provider],'mark '+p.provider), make('strong',p.before+' → '+p.after+' фото'))
+    row.append(line,make('h2',p.title || p.code),make('p',(p.code || '')+' · '+(p.provider==='wb'?'nmID ':'ID ')+p.id))
+    row.append(make('div',mode==='append'?'Добавим с позиции '+p.first:'Заменим все фото'+(p.video?' · видео сохраняем':''),'summary'))
+    $('plans').append(row)
+  }
+  const sizes = new Set(draft.dimensions.map(d=>d.width+' × '+d.height))
+  $('ratio').textContent = 'JPG · '+(sizes.size === 1 ? [...sizes][0]+' px' : 'разные размеры')+
+    (draft.dimensions.some(d=>Math.abs(d.width/d.height-.75)>.01) ? ' · Пропорции отличаются от 3:4.' : '')
+  $('confirmed').checked = $('shared').checked = false
+  $('destructive').hidden = mode !== 'replace'
+  $('relay').hidden = !draft.relay
+  $('relayText').textContent = 'Разрешаю передать JPG в Supabase. Каждый, у кого есть временная ссылка, сможет открыть фото в течение часа.'
+  draw()
+}
+function showResults() {
+  switchTo('result')
+  $('outcome').replaceChildren()
+  results.forEach((r,i)=>{
+    const p = draft.plans[i], row=make('article')
+    row.append(make('span',labels[r.provider],'mark '+r.provider),make('h2',p.title || p.code))
+    if(r.task) row.append(make('p','Принято задание № '+r.task))
+    if(r.accepted != null) row.append(make('p','API принял '+r.accepted+' из '+nodes.length+' фото.'))
+    if(r.error) row.append(make('p',r.error+(r.uncertain?' Проверьте позицию '+r.uncertain+'.':''),'warning'))
+    const status = make('p')
+    status.id='status-'+r.provider
+    row.append(status)
+    $('outcome').append(row)
+  })
+  $('outcome').append(make('p','Обработка может занять время. Перед повтором проверьте результат.'))
+}
+function edit() {
+  resetInputs(); nextKeys={}
+  if (screen === 'result') choose('append')
+  draft = null
+  switchTo('edit')
+  if(pending){const update=pending;pending=null;selected(update)}
+  thumbnails()
+  if(selectedError)notice(selectedError,true)
+}
+function selected(msg) {
+  if(screen==='review'||screen==='result'){pending=msg;return}
+  nodes=msg.nodes
+  selectedError=msg.error
+  version=msg.version
+  thumbnails()
+  if(files){files=null;busy=false;notice('Выделение изменилось. Проверьте его ещё раз.',true)}
+  else if(screen==='edit')notice(msg.error,!!msg.error)
+  draw()
+}
+async function run(fn) {
+  if (busy) return
+  busy=true;draw();notice()
+  try {await fn()} catch(e) {notice(e.message,true)}
+  finally {busy=false;draw()}
+}
+async function action() {
+  if(screen==='settings')return storeKeys()
+  if(screen==='review') {
+    notice('Отправляем фото. Дождитесь ответа площадок.')
+    try {
+      results=await publish(draft,$('confirmed').checked,$('shared').checked,notice)
+      showResults()
+    } catch (e) {
+      edit()
+      throw e
+    }
+    return
+  }
+  if(screen==='result') {
+    const updates=await verifyResult(draft,results)
+    for (const s of updates) {
+      $('status-'+s.provider).textContent=s.error || [s.service ? s.service + '.' : '','Сейчас '+s.count+' фото, ожидается '+s.expected+'.',
+        s.missingVideo?'Проверьте видео.':'','Количество не подтверждает содержимое.'].filter(Boolean).join(' ')
+    }
+    return
+  }
+  if(cards().some(p=>!account[p]))return setup()
+  const targets=cards().map(provider=>({provider, kind:provider==='wb'?'nmID':$('kind').value,
+    value:$(provider==='wb'?'nm':'offer').value.trim()}))
+  if(targets.some(t=>!t.value)) throw Error('Укажите товар для каждой выбранной площадки.')
+  options={mode,targets}
+  files=[]
+  notice('Экспорт из Figma…')
+  send({type:'export',ids:nodes.map(n=>n.id),width:Number($('width').value),version})
+}
+async function prepare() {
+  const captured=version
+  const dimensions=[]
+  notice('Проверяем товары и текущие фото…')
+  try {
+    // Show the exact staged export even if the layer changed after the first preview.
+    const batch = files
+    for (let i = 0; i < batch.length; i++) {
+      const bitmap = await createImageBitmap(batch[i])
+      try {
+        if (version !== captured || batch !== files) return
+        dimensions.push({width:bitmap.width,height:bitmap.height})
+        const canvas = document.createElement('canvas')
+        const scale = 270 / Math.max(bitmap.width,bitmap.height)
+        canvas.width=Math.max(1,Math.round(bitmap.width*scale))
+        canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+        canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
+        nodes[i].data=canvas.toDataURL('image/jpeg',0.92).split(',')[1]
+      } finally { bitmap.close() }
+    }
+    const response=await prepareBatch(marketplace({...keys}),options,batch,dimensions)
+    if(version===captured && files){draft=response;review()}
+  } catch(e) {if(version===captured)notice(e.message,true)}
+  finally {if(version===captured){files=null;busy=false;draw()}}
+}
+window.onmessage = event=>{
+  if (event.source && event.source!==parent && event.source!==window && event.source!==top) return
+  const msg=event.data.pluginMessage
+  if(!msg)return
+  if(msg.type==='stored'){storageReply?.(msg.ok);storageReply=null;return}
+  if(msg.type==='access'){
+    storageFailed=!!msg.storageFailed
+    activate(msg.keys||{},!!msg.keys)
+    if(storageFailed)notice('Хранилище Figma недоступно. Введите ключи для этого сеанса.',true)
+    return
+  }
+  if(msg.type==='selection')return selected(msg)
+  if(msg.type==='thumb' && pending?.version===msg.version) {
+    const item=pending.nodes.find(n=>n.id===msg.id)
+    if(item)item.data=msg.data
+    return
+  }
+  if(msg.version!=null&&version!==msg.version)return
+  if(msg.type==='thumb'){
+    const i=nodes.findIndex(n=>n.id===msg.id)
+    if(i>=0&&msg.data&&!files&&screen!=='review'){nodes[i].data=msg.data;$('strip').children[i].querySelector('img').src='data:image/jpeg;base64,'+msg.data}
+  }
+  if(msg.type==='failure'){busy=false;files=null;draw();notice(msg.error,true)}
+  if(!files)return
+  if(msg.type==='image'){
+    files.push(new Blob([msg.bytes],{type:'image/jpeg'}))
+    notice('Подготовлено '+files.length+' из '+nodes.length)
+    if(files.reduce((n,f)=>n+f.size,0)>96000000){files=null;busy=false;draw();notice('Пакет больше 96 МБ. Уменьшите ширину.',true)}
+  }
+  if(msg.type==='complete' && files.length===nodes.length)prepare()
+}
+$('action').onclick=async()=>{await run(action);if(files){busy=true;draw()}}
+$('back').onclick=edit
+$('confirmed').onchange=$('shared').onchange=draw
+$('append').onclick=()=>choose('append')
+$('replace').onclick=()=>choose('replace')
+$('kind').onchange=()=>{$('offer').placeholder=$('kind').value==='sku'?'SKU Ozon':'Артикул продавца';$('offer').value='';$('ozon').checked=true;draw()}
+$('refresh').onclick=()=>send({type:'refresh'})
+$('state').onclick=$('settingsBtn').onclick=setup
+$('remember').onchange=()=>{memoryText();draw()}
+$('erase').onclick=()=>run(()=>storeKeys(true))
+$('ozonClear').onclick=()=>{delete nextKeys.client;delete nextKeys.apiKey;$('client').value=$('apiKey').value='';placeholders()}
+$('wbClear').onclick=()=>{delete nextKeys.token;$('token').value='';placeholders()}
+for(const p of ['ozon','wb']){
+  $(p).onchange=draw
+  $(p==='ozon'?'offer':'nm').oninput=()=>{$(p).checked=true;draw()}
+}
+draw()
+send({type:'init'})
+</script>
+</html>

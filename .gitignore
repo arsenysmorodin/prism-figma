@@ -1,0 +1,10 @@
+.env*
+.vercel/
+.runtime/
+node_modules/
+.DS_Store
+*.pem
+*.key
+*.log
+supabase/.temp/
+public/prism-figma.zip

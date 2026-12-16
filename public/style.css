@@ -9,7 +9,7 @@ nav{gap:32px;font-size:15px;font-weight:500}
 .logo img{width:36px}
 .hero{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:28px;padding:42px 0 74px;min-height:530px}
 h1,h2,h3,p{margin:0}
-h1{font-size:clamp(46px,5.15vw,76px);letter-spacing:-.066em;line-height:1.025;margin:24px 0}
+h1{font-size:clamp(46px,5.15vw,76px);letter-spacing:-.048em;word-spacing:.04em;line-height:1.025;margin:24px 0}
 em{font-style:normal;color:#244bf2}
 .eyebrow{font-size:11px;font-weight:720;letter-spacing:.115em;gap:9px}
 .eyebrow span{width:9px;height:9px;border-radius:50%;background:#27b47b}
@@ -52,3 +52,4 @@ footer{font-size:14px;color:#535d70;gap:16px}
 .policy h2{margin:32px 0 8px;font-size:24px}
 .policy a{color:#244bf2}
 @media(max-width:800px){.hero{grid-template-columns:1fr;padding:34px 0 44px;gap:18px}.art{width:min(100%,480px);margin:auto}ol{grid-template-columns:1fr;gap:24px}.copy p{font-size:17px}nav{gap:16px;font-size:14px}.logo{font-size:19px}.logo img{width:30px}header{padding:20px 0}footer{font-size:13px;flex-wrap:wrap}.policy h1{font-size:34px;overflow-wrap:anywhere}}
+.rules{font-size:14px;max-width:880px;margin-top:30px}.rules a{color:#244bf2}

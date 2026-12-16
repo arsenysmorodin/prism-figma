@@ -56,7 +56,7 @@ export function validate({mode,targets},files,dimensions) {
 export async function prepareBatch(api,options,files,dimensions) {
   validate(options,files,dimensions)
   const cards=await Promise.all(options.targets.map(api.read))
-  const plans=cards.map(card=>placement(card,options.mode,files.length))
+  const plans=cards.map(card=>placement(card,options.mode,files.length,api.wbType))
   return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),created:Date.now(),used:false}
 }
 
@@ -66,15 +66,20 @@ export async function publish(batch,confirmed,allowed,progress,host=share) {
   check(options.mode==='append'||confirmed===true,'Подтвердите замену.')
   check(!relay||allowed===true,'Подтвердите создание ссылок.')
   batch.used=true
+  const basic = api.wbType!=='personal' && plans.some(p=>p.provider==='wb')
+  check(!basic || Date.now()-batch.created<120000,'Проверка WB устарела. Проверьте карточку ещё раз.')
   const links=relay ? await host(files,progress) : []
-  progress('Повторно проверяем галереи…')
-  const latest=await Promise.all(options.targets.map(api.read))
+  if(!basic || plans.length>1) progress('Повторно проверяем '+(basic?'Ozon':'галереи')+'…')
+  // Basic WB tokens can be throttled on a second read. Use the reviewed snapshot for at most two minutes.
+  const latest=await Promise.all(options.targets.map((t,i)=>basic && t.provider==='wb' ? cards[i] : api.read(t)))
+  check(!basic || Date.now()-batch.created<120000,
+    'Проверке WB больше двух минут. Сверьте галерею заново, когда площадка разрешит следующий запрос.')
   check(JSON.stringify(cards)===JSON.stringify(latest),'Карточка изменилась. Проверьте фото повторно.')
   progress('Отправляем фото. Дождитесь ответа площадок.')
   const results=await Promise.all(plans.map(async(plan,i)=>{
     const card=cards[i]
     try {
-      if(card.provider==='wb') return plan.links ? await api.replaceWb(card,links) : await api.sendWb(card,plan.first,files)
+      if(card.provider==='wb') return plan.links ? await api.replaceWb(card,links,options.mode) : await api.sendWb(card,plan.first,files,progress)
       return {provider:'ozon',task:await api.sendOzon(card,options.mode,links)}
     } catch(e) { return {provider:card.provider,error:explain(e)} }
   }))

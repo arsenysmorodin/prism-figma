@@ -1,20 +1,35 @@
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 import { check, explain, Problem } from './errors.mjs'
 
 const ozon = 'https://api-seller.ozon.ru'
 const wb = 'https://content-api.wildberries.ru'
 const label = { ozon: 'Ozon', wb: 'WB' }
 
-export function validateWbToken(token) {
+export function wbTokenKind(token) {
   check(token, 'Подключите Wildberries в настройках.')
   let claims
-  try { claims = JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))) } catch { return }
-  check(!claims.t, 'Для рабочего API WB нужен рабочий токен.')
+  try {
+    const parts = token.split('.')
+    if (parts.length === 3 && parts.every(Boolean)) {
+      claims = JSON.parse(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/')))
+    }
+  } catch {}
+  check(claims && Number.isSafeInteger(claims.s), 'Вставьте токен WB целиком из раздела «Интеграции».')
+  check(!claims.t && claims.acc !== 2, 'Тестовый токен WB работает только в песочнице.')
+  const type = claims.acc === 3 && claims.for === 'self' ? 'personal' :
+    claims.acc === 1 && !claims.for ? 'basic' : null
+  check(type, 'Используйте персональный или базовый токен WB. Сервисные токены не поддерживаются.')
+  return {type, claims}
+}
+
+export function validateWbToken(token, selected = 'basic') {
+  const {type,claims} = wbTokenKind(token)
+  check(type === selected, type === 'personal' ?
+    'Это персональный токен WB. Выберите «Персональный» для собственной локальной интеграции.' :
+    'Это базовый токен WB. Выберите «Базовый».')
   check(!claims.exp || claims.exp * 1000 > Date.now(), 'Истёк срок токена WB.')
-  if (claims.s != null) {
-    check(claims.s & 2, 'У токена WB нет прав на «Контент».')
-    check(!(claims.s & (1 << 30)), 'Токен WB позволяет только чтение. Нужна запись контента.')
-  }
+  check(claims.s & 2, 'У токена WB нет прав на «Контент».')
+  check(!(claims.s & (1 << 30)), 'Токен WB позволяет только чтение. Нужна запись контента.')
+  return type
 }
 
 async function request(fetcher, provider, path, headers, body) {
@@ -29,7 +44,11 @@ async function request(fetcher, provider, path, headers, body) {
     const value = await r.json().catch(() => null)
     check(r.status !== 400 || provider !== 'ozon', prefix + 'проверьте Client-Id, артикул и параметры запроса (400).')
     check(![401,403].includes(r.status), prefix + 'проверьте ключ и его права (' + r.status + ').')
-    check(r.status !== 429, prefix + 'лимит запросов. Проверьте карточку позже.')
+    if (r.status===429) {
+      const wait=Number(r.headers.get('X-Ratelimit-Retry')||r.headers.get('Retry-After'))
+      throw new Problem(prefix+'лимит запросов. '+(wait>0?'Повторите через '+Math.ceil(wait/60)+' мин.':
+        'Подождите перед повторной проверкой.'))
+    }
     check(r.ok && value && typeof value === 'object', prefix + 'нет подтверждения от API (HTTP ' + r.status + ').')
     check(!value.error && !value.errorText && !value.errors?.length, prefix + 'API отклонил запрос. Проверьте данные карточки.')
     return value
@@ -66,24 +85,28 @@ export function wbCard(data, target) {
   check(found?.length === 1, 'WB · проверьте артикул WB (nmID). Карточка не найдена.')
   const card = found[0]
   check(Array.isArray(card.photos) || card.photos === null, 'WB · не удалось прочитать галерею.')
-  const photos = (card.photos || []).map(p => p?.big || p?.c246x328 || p?.square)
+  const photos = (card.photos || []).map(p => p?.big)
   check(photos.every(Boolean), 'WB · нет ссылок на старые фото.')
   return { provider: 'wb', id: String(card.nmID), code: card.vendorCode, title: card.title,
     photos, video: card.video || '', version: card.updatedAt }
 }
 
-export function placement(card, mode, count) {
+export function placement(card, mode, count, wbType = 'basic') {
   check(['append', 'replace'].includes(mode), 'Выберите способ загрузки.')
   check(Number.isInteger(count) && count > 0 && count <= 30, 'Выберите от 1 до 30 фото.')
   const before = card.photos.length
   const first = mode === 'append' ? before + 1 : 1
   const after = first + count - 1
   check(after <= 30, label[card.provider] + ' · уже есть ' + before + ' фото. В карточке поместится до 30.')
-  // A shorter WB gallery needs media/save. Other WB operations can use direct slots.
-  const links = card.provider === 'ozon' || after < before
+  // Basic tokens cannot send bursts. With a personal token use direct slots whenever possible.
+  const links = card.provider === 'ozon' || after < before || (wbType === 'basic' && count > 1)
+  if(card.provider==='wb' && links && mode==='append') {
+    check(card.photos.every(u=>/^https:\/\/.+\.(jpe?g|webp|png|gif|bmp)(?:\?.*)?$/i.test(u)),
+      'WB · старые фото не имеют прямых ссылок. Добавляйте по одному фото.')
+  }
   if (card.provider === 'wb' && links && card.video) {
     check(/^https:\/\/.+\.(mp4|mov)$/i.test(card.video),
-      'WB · нельзя сократить галерею без риска удалить видео. Добавьте фото в конец или замените хотя бы ' + before + ' фото.')
+      'WB · нет прямой ссылки на видео. Чтобы сохранить его, можно добавить в конец одно фото.')
   }
   return { provider: card.provider, id: card.id, title: card.title, code: card.code,
     first, before, after, links, video: Boolean(card.video) }
@@ -95,14 +118,15 @@ export function ozonPayload(card, mode, links) {
     images: gallery.slice(1), color_image: card.color }] }
 }
 
-export function marketplace(keys, fetcher = fetch, delay = sleep) {
+export function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve,ms))) {
+  const wbType = keys.wbType || 'basic'
   function oz(path, body) {
     check(keys.client && keys.apiKey, 'Подключите Ozon в настройках.')
     return request(fetcher, 'ozon', path, { 'Client-Id': keys.client, 'Api-Key': keys.apiKey }, body)
   }
 
   function wild(path, body, extra = {}) {
-    validateWbToken(keys.token)
+    validateWbToken(keys.token,wbType)
     return request(fetcher, 'wb', path, { Authorization: keys.token, ...extra }, body)
   }
 
@@ -130,30 +154,34 @@ export function marketplace(keys, fetcher = fetch, delay = sleep) {
     return ({ imported: 'Импорт обработан', skipped: 'Изменения пропущены', moderating: 'На модерации' })[item.status] || 'В обработке'
   }
 
-  async function sendWb(card, first, files) {
+  async function sendWb(card, first, files, progress = () => {}) {
+    check(files.length===1 || wbType==='personal','WB · для нескольких фото с базовым токеном нужен единый список ссылок.')
     let accepted = 0
     try {
       for (const file of files) {
-        if (accepted) await delay(1100)
-        const number = String(first + accepted)
+        if (accepted) await wait(700)
+        const slot = first + accepted
+        progress('Отправляем в WB · '+(accepted+1)+' из '+files.length)
         const form = new FormData()
-        form.append('uploadfile', new Blob([file], { type: 'image/jpeg' }), number + '.jpg')
+        form.append('uploadfile', file instanceof Blob ? file : new Blob([file],{type:'image/jpeg'}), slot+'.jpg')
         const result = await wild('/content/v3/media/file', form, {
-          'X-Nm-Id': card.id, 'X-Photo-Number': number
+          'X-Nm-Id': card.id, 'X-Photo-Number': String(slot)
         })
         check(result.error === false, 'WB · нет подтверждения приёма файла.')
         accepted++
       }
-      return { provider: 'wb', accepted }
-    } catch (error) {
-      return { provider: 'wb', accepted, error: explain(error), uncertain: first + accepted }
+      return {provider:'wb', accepted}
+    } catch(error) {
+      return {provider:'wb', accepted, error:explain(error), uncertain:first+accepted}
     }
   }
-  async function replaceWb(card, links) {
-    const data = card.video ? [...links, card.video] : links
+  async function replaceWb(card, links, mode) {
+    check(mode==='append'||mode==='replace','Укажите способ загрузки WB.')
+    const data=mode==='append' ? [...card.photos,...links] : [...links]
+    if(card.video)data.push(card.video)
     const result = await wild('/content/v3/media/save', { nmId: Number(card.id), data })
     check(result.error === false, 'WB · нет подтверждения приёма списка ссылок.')
     return { provider: 'wb', accepted: links.length }
   }
-  return { read, sendOzon, sendWb, replaceWb, task }
+  return { read, sendOzon, sendWb, replaceWb, task, wbType }
 }

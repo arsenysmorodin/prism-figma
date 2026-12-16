@@ -40,8 +40,8 @@ const rows = '/rest/v1/prism_uploads'
 async function cleanup(req:Request) {
   const key = req.headers.get('x-prism-job') || ''
   if (!uuid.test(key)) return reply(403)
-  const job = await (await admin('/rest/v1/prism_job?select=key&key=eq.'+key)).json()
-  if (job.length !== 1) return reply(403)
+  const job = await (await admin('/rest/v1/prism_job?select=key&limit=1')).json()
+  if (job.length !== 1 || job[0].key !== key) return reply(403)
   const cutoff = new Date(Date.now()-3600000).toISOString()
   const expired = await (await admin(rows+'?select=id&removed=is.false&created_at=lt.'+cutoff+'&limit=100')).json()
   const ids = expired.map((row:{id:string})=>row.id)

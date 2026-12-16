@@ -59,9 +59,9 @@ section{margin-top:17px}
 .market input[type=text]{flex:1;width:100%}
 .market select{padding:0 5px;font-size:12px}
 .market:has(:not(:checked)[type=checkbox]) .row{opacity:.55}
-#mode{display:flex;gap:3px;padding:3px;border-radius:10px;margin:8px 0;background:var(--well)}
-#mode button{flex:1;height:32px;border:1px solid transparent;background:none;color:var(--muted)}
-#mode button[aria-pressed=true]{border-color:var(--line);box-shadow:0 1px 3px #18223b12;color:var(--ink);background:var(--paper)}
+#mode,#wbType{display:flex;gap:3px;padding:3px;border-radius:10px;margin:8px 0;background:var(--well)}
+#mode button,#wbType button{flex:1;height:32px;border:1px solid transparent;background:none;color:var(--muted)}
+#mode button[aria-pressed=true],#wbType button[aria-pressed=true]{border-color:var(--line);box-shadow:0 1px 3px #18223b12;color:var(--ink);background:var(--paper)}
 #mode #replace[aria-pressed=true],.warning{color:var(--alert)}
 #notice{margin-top:12px;padding:10px 12px;background:var(--well);border-radius:8px;line-height:1.45;overflow-wrap:anywhere;font-size:12px}
 #notice:empty{display:none}
@@ -89,7 +89,14 @@ article .summary{margin-top:6px;font-weight:550}
 #settings .note p{margin:6px 0 0}
 #settings .note label{font-weight:600}
 #erase{margin:12px auto 0;display:flex;color:var(--alert)}
-#settings .intro{font-size:13px;line-height:1.55}
+#settings .intro{font-size:13px;line-height:1.48}
+#settings #wbType{margin:2px 0 8px}
+#settings #wbHelp{margin:6px 0 0;min-height:34px}
+#settings .inputs:has(#token){margin-bottom:0}
+#settings .note{margin-top:12px}
+#settings .line{padding:9px 0 6px}
+#settings .line button{height:22px}
+#settings .inputs{margin-bottom:12px}
 #settings .note a{color:var(--blue)}
 </style>
 <header>
@@ -149,7 +156,7 @@ article .summary{margin-top:6px;font-weight:550}
     <label class="row" id="relay"><input id="shared" type="checkbox"><span id="relayText"></span></label>
   </div>
   <div id="settings" hidden>
-    <p class="intro">Подключите одну или обе площадки. Ключи отправляются только в API соответствующей площадки. Отдельный аккаунт не нужен.</p>
+    <p class="intro">Подключите одну или обе площадки. Каждый ключ передаётся только в API своей площадки.</p>
     <div class="line"><span class="mark ozon">Ozon</span><span>Доступ к карточкам и фото</span>
       <button class="link" id="ozonClear" hidden>Убрать</button></div>
     <div class="inputs">
@@ -158,8 +165,12 @@ article .summary{margin-top:6px;font-weight:550}
     </div>
     <div class="line"><span class="mark wb">WB</span><span>«Контент» с правом записи</span>
       <button class="link" id="wbClear" hidden>Убрать</button></div>
-    <div class="inputs"><input id="token" autocomplete="off" type="password" placeholder="Базовый токен WB" aria-label="Токен WB" maxlength="4096"></div>
-    <p>Права проверяются при обращении к карточке. Для смены ключа введите новый в пустое поле.</p>
+    <div id="wbType" role="group" aria-label="Тип токена WB">
+      <button id="personal" aria-pressed="true">Персональный</button>
+      <button id="basic" aria-pressed="false">Базовый</button>
+    </div>
+    <div class="inputs"><input id="token" aria-describedby="wbHelp"  autocomplete="off" type="password" placeholder="Персональный токен WB" aria-label="Токен WB" maxlength="4096"></div>
+    <p id="wbHelp" aria-live="polite"></p>
     <div class="note">
       <label class="row"><input type="checkbox" id="remember" checked>Запомнить на этом компьютере</label>
       <p id="memory">Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.</p>
@@ -186,10 +197,22 @@ function memoryText() {
     ? 'Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.'
     : 'Ключи будут доступны до закрытия плагина. После нажатия «Продолжить» сохранённая копия будет удалена.'
 }
+let wbChoice='personal'
+function chooseToken(type) {
+  wbChoice=type
+  const personal=type==='personal'
+  $('personal').setAttribute('aria-pressed',String(personal))
+  $('basic').setAttribute('aria-pressed',String(!personal))
+  const same=nextKeys.token && nextKeys.wbType===type
+  $('token').placeholder=same ? 'Токен добавлен' : (personal?'Персональный':'Базовый')+' токен WB'
+  $('wbHelp').textContent=personal ?
+    'Только для собственной локальной интеграции в Figma Desktop. Не передавайте токен сторонним сервисам.' :
+    'Между загрузками в WB должно пройти 30 минут. Пакет фото отправляется одним запросом по ссылкам.'
+}
 function placeholders() {
   $('client').placeholder=nextKeys.client ? 'ID ··'+nextKeys.client.slice(-3) : 'Client-Id'
   $('apiKey').placeholder=nextKeys.apiKey ? 'Ключ добавлен' : 'Api-Key'
-  $('token').placeholder=nextKeys.token ? 'Токен добавлен' : 'Базовый токен WB'
+  chooseToken(wbChoice)
   $('wbClear').hidden=!nextKeys.token
   $('ozonClear').hidden=!nextKeys.client
   $('erase').hidden=!connected()
@@ -198,6 +221,7 @@ function placeholders() {
 }
 function setup() {
   nextKeys={...keys}
+  wbChoice=keys.wbType || 'personal'
   resetInputs()
   $('remember').checked=saved || (!connected() && !storageFailed)
   placeholders()
@@ -220,7 +244,11 @@ async function storeKeys(clear=false) {
     for(const id of fields) if($(id).value.trim()) value[id]=$(id).value.trim()
     if(Boolean(value.client)!==Boolean(value.apiKey)) throw Error('Для Ozon укажите и Client-Id, и Api-Key.')
     if(value.client && !/^[1-9]\d*$/.test(value.client)) throw Error('Client-Id должен состоять из цифр.')
-    if(value.token) validateWbToken(value.token)
+    if(value.token) {
+      if(nextKeys.token && wbChoice!==nextKeys.wbType && !$('token').value.trim())
+        throw Error('Введите новый токен WB выбранного типа или верните прежний выбор.')
+      value.wbType=validateWbToken(value.token,wbChoice)
+    } else delete value.wbType
     if(!value.apiKey && !value.token) throw Error('Подключите хотя бы одну площадку.')
     if([value.token,value.apiKey].some(v=>v && !/^[!-~]+$/.test(v))) throw Error('В ключе есть пробелы или недопустимые символы.')
   }
@@ -346,6 +374,9 @@ function review() {
     line.append(make('span',labels[p.provider],'mark '+p.provider), make('strong',p.before+' → '+p.after+' фото'))
     row.append(line,make('h2',p.title || p.code),make('p',(p.code || '')+' · '+(p.provider==='wb'?'nmID ':'ID ')+p.id))
     row.append(make('div',mode==='append'?'Добавим с позиции '+p.first:'Заменим все фото'+(p.video?' · видео сохраняем':''),'summary'))
+    if(p.provider==='wb') row.append(make('p',draft.api.wbType==='basic' ?
+      'Базовый токен · подтвердите за две минуты. Не редактируйте галерею параллельно. Между загрузками WB требуется 30 минут.' :
+      'Персональный токен · '+(p.links?'для сокращения галереи нужны ссылки.':'фото отправятся напрямую в WB.')))
     $('plans').append(row)
   }
   const sizes = new Set(draft.dimensions.map(d=>d.width+' × '+d.height))
@@ -460,6 +491,18 @@ window.onmessage = event=>{
   if(msg.type==='stored'){storageReply?.(msg.ok);storageReply=null;return}
   if(msg.type==='access'){
     storageFailed=!!msg.storageFailed
+    if(msg.keys?.token) {
+      try {
+        // Older installations only stored the token. Infer its type once without contacting WB.
+        msg.keys.wbType=msg.keys.wbType || wbTokenKind(msg.keys.token).type
+        validateWbToken(msg.keys.token,msg.keys.wbType)
+      } catch(e) {
+        activate(msg.keys,true)
+        setup()
+        notice(e.message,true)
+        return
+      }
+    }
     activate(msg.keys||{},!!msg.keys)
     if(storageFailed)notice('Хранилище Figma недоступно. Введите ключи для этого сеанса.',true)
     return
@@ -495,7 +538,8 @@ $('state').onclick=$('settingsBtn').onclick=setup
 $('remember').onchange=()=>{memoryText();draw()}
 $('erase').onclick=()=>run(()=>storeKeys(true))
 $('ozonClear').onclick=()=>{delete nextKeys.client;delete nextKeys.apiKey;$('client').value=$('apiKey').value='';placeholders()}
-$('wbClear').onclick=()=>{delete nextKeys.token;$('token').value='';placeholders()}
+$('wbClear').onclick=()=>{delete nextKeys.token;delete nextKeys.wbType;$('token').value='';placeholders()}
+for(const type of ['personal','basic']) $(type).onclick=()=>{chooseToken(type);notice()}
 for(const p of ['ozon','wb']){
   $(p).onchange=draw
   $(p==='ozon'?'offer':'nm').oninput=()=>{$(p).checked=true;draw()}

@@ -59,9 +59,9 @@ section{margin-top:17px}
 .market input[type=text]{flex:1;width:100%}
 .market select{padding:0 5px;font-size:12px}
 .market:has(:not(:checked)[type=checkbox]) .row{opacity:.55}
-#mode{display:flex;gap:3px;padding:3px;border-radius:10px;margin:8px 0;background:var(--well)}
-#mode button{flex:1;height:32px;border:1px solid transparent;background:none;color:var(--muted)}
-#mode button[aria-pressed=true]{border-color:var(--line);box-shadow:0 1px 3px #18223b12;color:var(--ink);background:var(--paper)}
+#mode,#wbType{display:flex;gap:3px;padding:3px;border-radius:10px;margin:8px 0;background:var(--well)}
+#mode button,#wbType button{flex:1;height:32px;border:1px solid transparent;background:none;color:var(--muted)}
+#mode button[aria-pressed=true],#wbType button[aria-pressed=true]{border-color:var(--line);box-shadow:0 1px 3px #18223b12;color:var(--ink);background:var(--paper)}
 #mode #replace[aria-pressed=true],.warning{color:var(--alert)}
 #notice{margin-top:12px;padding:10px 12px;background:var(--well);border-radius:8px;line-height:1.45;overflow-wrap:anywhere;font-size:12px}
 #notice:empty{display:none}
@@ -89,7 +89,14 @@ article .summary{margin-top:6px;font-weight:550}
 #settings .note p{margin:6px 0 0}
 #settings .note label{font-weight:600}
 #erase{margin:12px auto 0;display:flex;color:var(--alert)}
-#settings .intro{font-size:13px;line-height:1.55}
+#settings .intro{font-size:13px;line-height:1.48}
+#settings #wbType{margin:2px 0 8px}
+#settings #wbHelp{margin:6px 0 0;min-height:34px}
+#settings .inputs:has(#token){margin-bottom:0}
+#settings .note{margin-top:12px}
+#settings .line{padding:9px 0 6px}
+#settings .line button{height:22px}
+#settings .inputs{margin-bottom:12px}
 #settings .note a{color:var(--blue)}
 </style>
 <header>
@@ -149,7 +156,7 @@ article .summary{margin-top:6px;font-weight:550}
     <label class="row" id="relay"><input id="shared" type="checkbox"><span id="relayText"></span></label>
   </div>
   <div id="settings" hidden>
-    <p class="intro">Подключите одну или обе площадки. Ключи отправляются только в API соответствующей площадки. Отдельный аккаунт не нужен.</p>
+    <p class="intro">Подключите одну или обе площадки. Каждый ключ передаётся только в API своей площадки.</p>
     <div class="line"><span class="mark ozon">Ozon</span><span>Доступ к карточкам и фото</span>
       <button class="link" id="ozonClear" hidden>Убрать</button></div>
     <div class="inputs">
@@ -158,8 +165,12 @@ article .summary{margin-top:6px;font-weight:550}
     </div>
     <div class="line"><span class="mark wb">WB</span><span>«Контент» с правом записи</span>
       <button class="link" id="wbClear" hidden>Убрать</button></div>
-    <div class="inputs"><input id="token" autocomplete="off" type="password" placeholder="Базовый токен WB" aria-label="Токен WB" maxlength="4096"></div>
-    <p>Права проверяются при обращении к карточке. Для смены ключа введите новый в пустое поле.</p>
+    <div id="wbType" role="group" aria-label="Тип токена WB">
+      <button id="personal" aria-pressed="true">Персональный</button>
+      <button id="basic" aria-pressed="false">Базовый</button>
+    </div>
+    <div class="inputs"><input id="token" aria-describedby="wbHelp"  autocomplete="off" type="password" placeholder="Персональный токен WB" aria-label="Токен WB" maxlength="4096"></div>
+    <p id="wbHelp" aria-live="polite"></p>
     <div class="note">
       <label class="row"><input type="checkbox" id="remember" checked>Запомнить на этом компьютере</label>
       <p id="memory">Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.</p>
@@ -187,23 +198,38 @@ function explain(error) {
   return error instanceof Problem ? error.message : 'Не удалось выполнить запрос. Проверьте подключение и повторно проверьте карточку.'
 }
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 
 const ozon = 'https://api-seller.ozon.ru'
 const wb = 'https://content-api.wildberries.ru'
 const label = { ozon: 'Ozon', wb: 'WB' }
 
-function validateWbToken(token) {
+function wbTokenKind(token) {
   check(token, 'Подключите Wildberries в настройках.')
   let claims
-  try { claims = JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))) } catch { return }
-  check(!claims.t, 'Для рабочего API WB нужен рабочий токен.')
+  try {
+    const parts = token.split('.')
+    if (parts.length === 3 && parts.every(Boolean)) {
+      claims = JSON.parse(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/')))
+    }
+  } catch {}
+  check(claims && Number.isSafeInteger(claims.s), 'Вставьте токен WB целиком из раздела «Интеграции».')
+  check(!claims.t && claims.acc !== 2, 'Тестовый токен WB работает только в песочнице.')
+  const type = claims.acc === 3 && claims.for === 'self' ? 'personal' :
+    claims.acc === 1 && !claims.for ? 'basic' : null
+  check(type, 'Используйте персональный или базовый токен WB. Сервисные токены не поддерживаются.')
+  return {type, claims}
+}
+
+function validateWbToken(token, selected = 'basic') {
+  const {type,claims} = wbTokenKind(token)
+  check(type === selected, type === 'personal' ?
+    'Это персональный токен WB. Выберите «Персональный» для собственной локальной интеграции.' :
+    'Это базовый токен WB. Выберите «Базовый».')
   check(!claims.exp || claims.exp * 1000 > Date.now(), 'Истёк срок токена WB.')
-  if (claims.s != null) {
-    check(claims.s & 2, 'У токена WB нет прав на «Контент».')
-    check(!(claims.s & (1 << 30)), 'Токен WB позволяет только чтение. Нужна запись контента.')
-  }
+  check(claims.s & 2, 'У токена WB нет прав на «Контент».')
+  check(!(claims.s & (1 << 30)), 'Токен WB позволяет только чтение. Нужна запись контента.')
+  return type
 }
 
 async function request(fetcher, provider, path, headers, body) {
@@ -218,7 +244,11 @@ async function request(fetcher, provider, path, headers, body) {
     const value = await r.json().catch(() => null)
     check(r.status !== 400 || provider !== 'ozon', prefix + 'проверьте Client-Id, артикул и параметры запроса (400).')
     check(![401,403].includes(r.status), prefix + 'проверьте ключ и его права (' + r.status + ').')
-    check(r.status !== 429, prefix + 'лимит запросов. Проверьте карточку позже.')
+    if (r.status===429) {
+      const wait=Number(r.headers.get('X-Ratelimit-Retry')||r.headers.get('Retry-After'))
+      throw new Problem(prefix+'лимит запросов. '+(wait>0?'Повторите через '+Math.ceil(wait/60)+' мин.':
+        'Подождите перед повторной проверкой.'))
+    }
     check(r.ok && value && typeof value === 'object', prefix + 'нет подтверждения от API (HTTP ' + r.status + ').')
     check(!value.error && !value.errorText && !value.errors?.length, prefix + 'API отклонил запрос. Проверьте данные карточки.')
     return value
@@ -255,24 +285,28 @@ function wbCard(data, target) {
   check(found?.length === 1, 'WB · проверьте артикул WB (nmID). Карточка не найдена.')
   const card = found[0]
   check(Array.isArray(card.photos) || card.photos === null, 'WB · не удалось прочитать галерею.')
-  const photos = (card.photos || []).map(p => p?.big || p?.c246x328 || p?.square)
+  const photos = (card.photos || []).map(p => p?.big)
   check(photos.every(Boolean), 'WB · нет ссылок на старые фото.')
   return { provider: 'wb', id: String(card.nmID), code: card.vendorCode, title: card.title,
     photos, video: card.video || '', version: card.updatedAt }
 }
 
-function placement(card, mode, count) {
+function placement(card, mode, count, wbType = 'basic') {
   check(['append', 'replace'].includes(mode), 'Выберите способ загрузки.')
   check(Number.isInteger(count) && count > 0 && count <= 30, 'Выберите от 1 до 30 фото.')
   const before = card.photos.length
   const first = mode === 'append' ? before + 1 : 1
   const after = first + count - 1
   check(after <= 30, label[card.provider] + ' · уже есть ' + before + ' фото. В карточке поместится до 30.')
-  // A shorter WB gallery needs media/save. Other WB operations can use direct slots.
-  const links = card.provider === 'ozon' || after < before
+  // Basic tokens cannot send bursts. With a personal token use direct slots whenever possible.
+  const links = card.provider === 'ozon' || after < before || (wbType === 'basic' && count > 1)
+  if(card.provider==='wb' && links && mode==='append') {
+    check(card.photos.every(u=>/^https:\/\/.+\.(jpe?g|webp|png|gif|bmp)(?:\?.*)?$/i.test(u)),
+      'WB · старые фото не имеют прямых ссылок. Добавляйте по одному фото.')
+  }
   if (card.provider === 'wb' && links && card.video) {
     check(/^https:\/\/.+\.(mp4|mov)$/i.test(card.video),
-      'WB · нельзя сократить галерею без риска удалить видео. Добавьте фото в конец или замените хотя бы ' + before + ' фото.')
+      'WB · нет прямой ссылки на видео. Чтобы сохранить его, можно добавить в конец одно фото.')
   }
   return { provider: card.provider, id: card.id, title: card.title, code: card.code,
     first, before, after, links, video: Boolean(card.video) }
@@ -284,14 +318,15 @@ function ozonPayload(card, mode, links) {
     images: gallery.slice(1), color_image: card.color }] }
 }
 
-function marketplace(keys, fetcher = fetch, delay = sleep) {
+function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve,ms))) {
+  const wbType = keys.wbType || 'basic'
   function oz(path, body) {
     check(keys.client && keys.apiKey, 'Подключите Ozon в настройках.')
     return request(fetcher, 'ozon', path, { 'Client-Id': keys.client, 'Api-Key': keys.apiKey }, body)
   }
 
   function wild(path, body, extra = {}) {
-    validateWbToken(keys.token)
+    validateWbToken(keys.token,wbType)
     return request(fetcher, 'wb', path, { Authorization: keys.token, ...extra }, body)
   }
 
@@ -319,32 +354,36 @@ function marketplace(keys, fetcher = fetch, delay = sleep) {
     return ({ imported: 'Импорт обработан', skipped: 'Изменения пропущены', moderating: 'На модерации' })[item.status] || 'В обработке'
   }
 
-  async function sendWb(card, first, files) {
+  async function sendWb(card, first, files, progress = () => {}) {
+    check(files.length===1 || wbType==='personal','WB · для нескольких фото с базовым токеном нужен единый список ссылок.')
     let accepted = 0
     try {
       for (const file of files) {
-        if (accepted) await delay(1100)
-        const number = String(first + accepted)
+        if (accepted) await wait(700)
+        const slot = first + accepted
+        progress('Отправляем в WB · '+(accepted+1)+' из '+files.length)
         const form = new FormData()
-        form.append('uploadfile', new Blob([file], { type: 'image/jpeg' }), number + '.jpg')
+        form.append('uploadfile', file instanceof Blob ? file : new Blob([file],{type:'image/jpeg'}), slot+'.jpg')
         const result = await wild('/content/v3/media/file', form, {
-          'X-Nm-Id': card.id, 'X-Photo-Number': number
+          'X-Nm-Id': card.id, 'X-Photo-Number': String(slot)
         })
         check(result.error === false, 'WB · нет подтверждения приёма файла.')
         accepted++
       }
-      return { provider: 'wb', accepted }
-    } catch (error) {
-      return { provider: 'wb', accepted, error: explain(error), uncertain: first + accepted }
+      return {provider:'wb', accepted}
+    } catch(error) {
+      return {provider:'wb', accepted, error:explain(error), uncertain:first+accepted}
     }
   }
-  async function replaceWb(card, links) {
-    const data = card.video ? [...links, card.video] : links
+  async function replaceWb(card, links, mode) {
+    check(mode==='append'||mode==='replace','Укажите способ загрузки WB.')
+    const data=mode==='append' ? [...card.photos,...links] : [...links]
+    if(card.video)data.push(card.video)
     const result = await wild('/content/v3/media/save', { nmId: Number(card.id), data })
     check(result.error === false, 'WB · нет подтверждения приёма списка ссылок.')
     return { provider: 'wb', accepted: links.length }
   }
-  return { read, sendOzon, sendWb, replaceWb, task }
+  return { read, sendOzon, sendWb, replaceWb, task, wbType }
 }
 
 
@@ -405,7 +444,7 @@ function validate({mode,targets},files,dimensions) {
 async function prepareBatch(api,options,files,dimensions) {
   validate(options,files,dimensions)
   const cards=await Promise.all(options.targets.map(api.read))
-  const plans=cards.map(card=>placement(card,options.mode,files.length))
+  const plans=cards.map(card=>placement(card,options.mode,files.length,api.wbType))
   return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),created:Date.now(),used:false}
 }
 
@@ -415,15 +454,20 @@ async function publish(batch,confirmed,allowed,progress,host=share) {
   check(options.mode==='append'||confirmed===true,'Подтвердите замену.')
   check(!relay||allowed===true,'Подтвердите создание ссылок.')
   batch.used=true
+  const basic = api.wbType!=='personal' && plans.some(p=>p.provider==='wb')
+  check(!basic || Date.now()-batch.created<120000,'Проверка WB устарела. Проверьте карточку ещё раз.')
   const links=relay ? await host(files,progress) : []
-  progress('Повторно проверяем галереи…')
-  const latest=await Promise.all(options.targets.map(api.read))
+  if(!basic || plans.length>1) progress('Повторно проверяем '+(basic?'Ozon':'галереи')+'…')
+  // Basic WB tokens can be throttled on a second read. Use the reviewed snapshot for at most two minutes.
+  const latest=await Promise.all(options.targets.map((t,i)=>basic && t.provider==='wb' ? cards[i] : api.read(t)))
+  check(!basic || Date.now()-batch.created<120000,
+    'Проверке WB больше двух минут. Сверьте галерею заново, когда площадка разрешит следующий запрос.')
   check(JSON.stringify(cards)===JSON.stringify(latest),'Карточка изменилась. Проверьте фото повторно.')
   progress('Отправляем фото. Дождитесь ответа площадок.')
   const results=await Promise.all(plans.map(async(plan,i)=>{
     const card=cards[i]
     try {
-      if(card.provider==='wb') return plan.links ? await api.replaceWb(card,links) : await api.sendWb(card,plan.first,files)
+      if(card.provider==='wb') return plan.links ? await api.replaceWb(card,links,options.mode) : await api.sendWb(card,plan.first,files,progress)
       return {provider:'ozon',task:await api.sendOzon(card,options.mode,links)}
     } catch(e) { return {provider:card.provider,error:explain(e)} }
   }))
@@ -456,10 +500,22 @@ function memoryText() {
     ? 'Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.'
     : 'Ключи будут доступны до закрытия плагина. После нажатия «Продолжить» сохранённая копия будет удалена.'
 }
+let wbChoice='personal'
+function chooseToken(type) {
+  wbChoice=type
+  const personal=type==='personal'
+  $('personal').setAttribute('aria-pressed',String(personal))
+  $('basic').setAttribute('aria-pressed',String(!personal))
+  const same=nextKeys.token && nextKeys.wbType===type
+  $('token').placeholder=same ? 'Токен добавлен' : (personal?'Персональный':'Базовый')+' токен WB'
+  $('wbHelp').textContent=personal ?
+    'Только для собственной локальной интеграции в Figma Desktop. Не передавайте токен сторонним сервисам.' :
+    'Между загрузками в WB должно пройти 30 минут. Пакет фото отправляется одним запросом по ссылкам.'
+}
 function placeholders() {
   $('client').placeholder=nextKeys.client ? 'ID ··'+nextKeys.client.slice(-3) : 'Client-Id'
   $('apiKey').placeholder=nextKeys.apiKey ? 'Ключ добавлен' : 'Api-Key'
-  $('token').placeholder=nextKeys.token ? 'Токен добавлен' : 'Базовый токен WB'
+  chooseToken(wbChoice)
   $('wbClear').hidden=!nextKeys.token
   $('ozonClear').hidden=!nextKeys.client
   $('erase').hidden=!connected()
@@ -468,6 +524,7 @@ function placeholders() {
 }
 function setup() {
   nextKeys={...keys}
+  wbChoice=keys.wbType || 'personal'
   resetInputs()
   $('remember').checked=saved || (!connected() && !storageFailed)
   placeholders()
@@ -490,7 +547,11 @@ async function storeKeys(clear=false) {
     for(const id of fields) if($(id).value.trim()) value[id]=$(id).value.trim()
     if(Boolean(value.client)!==Boolean(value.apiKey)) throw Error('Для Ozon укажите и Client-Id, и Api-Key.')
     if(value.client && !/^[1-9]\d*$/.test(value.client)) throw Error('Client-Id должен состоять из цифр.')
-    if(value.token) validateWbToken(value.token)
+    if(value.token) {
+      if(nextKeys.token && wbChoice!==nextKeys.wbType && !$('token').value.trim())
+        throw Error('Введите новый токен WB выбранного типа или верните прежний выбор.')
+      value.wbType=validateWbToken(value.token,wbChoice)
+    } else delete value.wbType
     if(!value.apiKey && !value.token) throw Error('Подключите хотя бы одну площадку.')
     if([value.token,value.apiKey].some(v=>v && !/^[!-~]+$/.test(v))) throw Error('В ключе есть пробелы или недопустимые символы.')
   }
@@ -616,6 +677,9 @@ function review() {
     line.append(make('span',labels[p.provider],'mark '+p.provider), make('strong',p.before+' → '+p.after+' фото'))
     row.append(line,make('h2',p.title || p.code),make('p',(p.code || '')+' · '+(p.provider==='wb'?'nmID ':'ID ')+p.id))
     row.append(make('div',mode==='append'?'Добавим с позиции '+p.first:'Заменим все фото'+(p.video?' · видео сохраняем':''),'summary'))
+    if(p.provider==='wb') row.append(make('p',draft.api.wbType==='basic' ?
+      'Базовый токен · подтвердите за две минуты. Не редактируйте галерею параллельно. Между загрузками WB требуется 30 минут.' :
+      'Персональный токен · '+(p.links?'для сокращения галереи нужны ссылки.':'фото отправятся напрямую в WB.')))
     $('plans').append(row)
   }
   const sizes = new Set(draft.dimensions.map(d=>d.width+' × '+d.height))
@@ -730,6 +794,18 @@ window.onmessage = event=>{
   if(msg.type==='stored'){storageReply?.(msg.ok);storageReply=null;return}
   if(msg.type==='access'){
     storageFailed=!!msg.storageFailed
+    if(msg.keys?.token) {
+      try {
+        // Older installations only stored the token. Infer its type once without contacting WB.
+        msg.keys.wbType=msg.keys.wbType || wbTokenKind(msg.keys.token).type
+        validateWbToken(msg.keys.token,msg.keys.wbType)
+      } catch(e) {
+        activate(msg.keys,true)
+        setup()
+        notice(e.message,true)
+        return
+      }
+    }
     activate(msg.keys||{},!!msg.keys)
     if(storageFailed)notice('Хранилище Figma недоступно. Введите ключи для этого сеанса.',true)
     return
@@ -765,7 +841,8 @@ $('state').onclick=$('settingsBtn').onclick=setup
 $('remember').onchange=()=>{memoryText();draw()}
 $('erase').onclick=()=>run(()=>storeKeys(true))
 $('ozonClear').onclick=()=>{delete nextKeys.client;delete nextKeys.apiKey;$('client').value=$('apiKey').value='';placeholders()}
-$('wbClear').onclick=()=>{delete nextKeys.token;$('token').value='';placeholders()}
+$('wbClear').onclick=()=>{delete nextKeys.token;delete nextKeys.wbType;$('token').value='';placeholders()}
+for(const type of ['personal','basic']) $(type).onclick=()=>{chooseToken(type);notice()}
 for(const p of ['ozon','wb']){
   $(p).onchange=draw
   $(p==='ozon'?'offer':'nm').oninput=()=>{$(p).checked=true;draw()}

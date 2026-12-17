@@ -58,6 +58,9 @@ section{margin-top:17px}
 .wb{background:#f9e7fb;color:#9c168e}
 .market input[type=text]{flex:1;width:100%}
 .market select{padding:0 5px;font-size:12px}
+.shared-search .market{display:inline-flex;margin-right:14px}
+.shared-search .market .row{display:none}
+#sellerArticle{display:block;width:100%;cursor:text}
 .market:has(:not(:checked)[type=checkbox]) .row{opacity:.55}
 #mode,#wbType{display:flex;gap:3px;padding:3px;border-radius:10px;margin:8px 0;background:var(--well)}
 #mode button,#wbType button{flex:1;height:32px;border:1px solid transparent;background:none;color:var(--muted)}
@@ -131,8 +134,10 @@ article .summary{margin-top:6px;font-weight:550}
     </div>
   </div>
   <div id="editor">
-    <section>
-      <div class="line"><h2>Куда загрузить</h2><small>Одна или обе площадки</small></div>
+    <section id="destinations" class="shared-search">
+      <div class="line"><h2>Куда загрузить</h2>
+        <select id="searchMode" aria-label="Способ поиска товара"><option value="shared">По артикулу продавца</option><option value="separate">Отдельно по площадкам</option></select>
+      </div>
       <div class="market">
         <label><input type="checkbox" id="ozon"><span class="mark ozon">Ozon</span></label>
         <div class="row"><select id="kind" aria-label="Идентификатор Ozon"><option value="offer">Артикул</option><option value="sku">SKU</option></select>
@@ -140,8 +145,10 @@ article .summary{margin-top:6px;font-weight:550}
       </div>
       <div class="market">
         <label><input type="checkbox" id="wb"><span class="mark wb">WB</span></label>
-        <div class="row"><input id="nm" type="text" inputmode="numeric" placeholder="Артикул WB (nmID)" aria-label="Артикул WB"></div>
+        <div class="row"><select id="wbKind" aria-label="Идентификатор WB"><option value="vendorCode">Артикул</option><option value="nmID">nmID</option></select>
+          <input id="nm" type="text" placeholder="Артикул продавца" aria-label="Товар WB" maxlength="256"></div>
       </div>
+      <input id="sellerArticle" type="text" placeholder="Артикул продавца" aria-label="Артикул продавца для выбранных площадок" maxlength="256" autocomplete="off">
     </section>
     <section>
       <h2>Как загрузить</h2>
@@ -280,10 +287,16 @@ function ozonCard(data, target) {
     title: product.name, color: colors[0] || '', photos }
 }
 
+function matchesWb(card, target) {
+  return target.kind === 'vendorCode' ? card.vendorCode === target.value : String(card.nmID) === target.value
+}
+
 function wbCard(data, target) {
-  const found = data.cards?.filter(c => String(c.nmID) === target.value)
-  check(found?.length === 1, 'WB · проверьте артикул WB (nmID). Карточка не найдена.')
+  const found = data.cards?.filter(card => matchesWb(card, target))
+  check(found?.length, 'WB · карточка с таким артикулом не найдена.')
+  check(found.length === 1, 'WB · несколько карточек с таким артикулом продавца. Укажите nmID нужной карточки.')
   const card = found[0]
+  check(/^[1-9]\d{0,14}$/.test(String(card.nmID)), 'WB · у найденной карточки нет корректного nmID.')
   check(Array.isArray(card.photos) || card.photos === null, 'WB · не удалось прочитать галерею.')
   const photos = (card.photos || []).map(p => p?.big)
   check(photos.every(Boolean), 'WB · нет ссылок на старые фото.')
@@ -320,6 +333,7 @@ function ozonPayload(card, mode, links) {
 
 function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve,ms))) {
   const wbType = keys.wbType || 'basic'
+  const previews = { ozon: new Map(), wb: new Map() }
   function oz(path, body) {
     check(keys.client && keys.apiKey, 'Подключите Ozon в настройках.')
     return request(fetcher, 'ozon', path, { 'Client-Id': keys.client, 'Api-Key': keys.apiKey }, body)
@@ -330,16 +344,55 @@ function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => 
     return request(fetcher, 'wb', path, { Authorization: keys.token, ...extra }, body)
   }
 
-  async function read(target) {
+  async function lookup(target) {
     if (target.provider === 'ozon') {
       const field = target.kind === 'sku' ? 'sku' : 'offer_id'
       return ozonCard(await oz('/v3/product/info/list', { [field]: [target.value] }), target)
     }
-    const settings = { cursor: { limit: 100 }, filter: { withPhoto: -1, textSearch: target.value } }
-    return wbCard(await wild('/content/v2/get/cards/list?locale=ru', { settings }), target)
+    const limit = 100
+    const settings = { sort: { ascending: true }, cursor: { limit }, filter: { withPhoto: -1, textSearch: target.value } }
+    const matches = new Map()
+    const cursors = new Set()
+    while (true) {
+      const page = await wild('/content/v2/get/cards/list?locale=ru', { settings })
+      check(Array.isArray(page.cards), 'WB · не удалось прочитать список карточек.')
+      for (const card of page.cards) {
+        if (matchesWb(card, target)) matches.set(String(card.nmID), card)
+      }
+      if (matches.size > 1 || (target.kind === 'nmID' && matches.size)) break
+      if ((page.cursor?.total ?? page.cards.length) < limit) break
+      const { updatedAt, nmID } = page.cursor || {}
+      const cursorKey = JSON.stringify([updatedAt, nmID])
+      check(updatedAt && nmID && !cursors.has(cursorKey), 'WB · не удалось проверить все совпадения. Укажите nmID.')
+      cursors.add(cursorKey)
+      settings.cursor = { limit, updatedAt, nmID }
+    }
+    return wbCard({ cards: [...matches.values()] }, target)
+  }
+
+  function preview(target) {
+    const cache = previews[target.provider]
+    const key = JSON.stringify([target.kind, target.value])
+    const readAt = Date.now()
+    const cached = cache.get(key)
+    if (cached && readAt - cached.readAt < 60000) return cached.snapshot
+    cache.delete(key)
+    if (cache.size >= 100) cache.delete(cache.keys().next().value)
+    const snapshot = lookup(target).then(card => ({ card, readAt })).catch(error => {
+      if (cache.get(key)?.snapshot === snapshot) cache.delete(key)
+      throw error
+    })
+    cache.set(key, { readAt, snapshot })
+    return snapshot
+  }
+
+  function read(target) {
+    previews[target.provider].clear()
+    return lookup(target)
   }
 
   async function sendOzon(card, mode, links) {
+    previews.ozon.clear()
     const data = await oz('/v2/product/pictures/import', ozonPayload(card, mode, links))
     check(/^[1-9]\d*$/.test(String(data.task_id)) && (typeof data.task_id === 'string' || Number.isSafeInteger(data.task_id)),
       'Ozon · нет номера задания. Проверьте галерею перед повтором.')
@@ -355,6 +408,7 @@ function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => 
   }
 
   async function sendWb(card, first, files, progress = () => {}) {
+    previews.wb.clear()
     check(files.length===1 || wbType==='personal','WB · для нескольких фото с базовым токеном нужен единый список ссылок.')
     let accepted = 0
     try {
@@ -376,6 +430,7 @@ function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => 
     }
   }
   async function replaceWb(card, links, mode) {
+    previews.wb.clear()
     check(mode==='append'||mode==='replace','Укажите способ загрузки WB.')
     const data=mode==='append' ? [...card.photos,...links] : [...links]
     if(card.video)data.push(card.video)
@@ -383,7 +438,7 @@ function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => 
     check(result.error === false, 'WB · нет подтверждения приёма списка ссылок.')
     return { provider: 'wb', accepted: links.length }
   }
-  return { read, sendOzon, sendWb, replaceWb, task, wbType }
+  return { preview, read, sendOzon, sendWb, replaceWb, task, wbType }
 }
 
 
@@ -422,8 +477,8 @@ function validate({mode,targets},files,dimensions) {
   check(targets.length>=1 && targets.length<=2 && new Set(targets.map(t=>t.provider)).size===targets.length,'Выберите площадки.')
   for(const {provider,kind,value} of targets) {
     check(value && value.length<=256,'Укажите артикул товара.')
-    check((provider==='wb' && kind==='nmID') || (provider==='ozon' && ['sku','offer'].includes(kind)),'Неверный тип артикула.')
-    if(provider==='wb' || kind==='sku') check(/^[1-9]\d{0,14}$/.test(value),'Для SKU Ozon и артикула WB нужны цифры.')
+    check((provider==='wb' && ['vendorCode','nmID'].includes(kind)) || (provider==='ozon' && ['sku','offer'].includes(kind)),'Неверный тип артикула.')
+    if(kind==='nmID' || kind==='sku') check(/^[1-9]\d{0,14}$/.test(value),'Для SKU Ozon и nmID WB нужны цифры.')
   }
   check(files.length && files.length<=30 && files.length===dimensions.length,'Выберите от 1 до 30 фото.')
   check(files.reduce((n,f)=>n+f.size,0)<=96000000,'Пакет больше 96 МБ. Уменьшите ширину.')
@@ -443,9 +498,11 @@ function validate({mode,targets},files,dimensions) {
 
 async function prepareBatch(api,options,files,dimensions) {
   validate(options,files,dimensions)
-  const cards=await Promise.all(options.targets.map(api.read))
+  const snapshots=await Promise.all(options.targets.map(api.preview))
+  const cards=snapshots.map(snapshot=>snapshot.card)
   const plans=cards.map(card=>placement(card,options.mode,files.length,api.wbType))
-  return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),created:Date.now(),used:false}
+  const wbReadAt=snapshots.find(snapshot=>snapshot.card.provider==='wb')?.readAt
+  return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),wbReadAt,created:Date.now(),used:false}
 }
 
 async function publish(batch,confirmed,allowed,progress,host=share) {
@@ -455,12 +512,12 @@ async function publish(batch,confirmed,allowed,progress,host=share) {
   check(!relay||allowed===true,'Подтвердите создание ссылок.')
   batch.used=true
   const basic = api.wbType!=='personal' && plans.some(p=>p.provider==='wb')
-  check(!basic || Date.now()-batch.created<120000,'Проверка WB устарела. Проверьте карточку ещё раз.')
+  check(!basic || Date.now()-batch.wbReadAt<120000,'Проверка WB устарела. Проверьте карточку ещё раз.')
   const links=relay ? await host(files,progress) : []
   if(!basic || plans.length>1) progress('Повторно проверяем '+(basic?'Ozon':'галереи')+'…')
   // Basic WB tokens can be throttled on a second read. Use the reviewed snapshot for at most two minutes.
   const latest=await Promise.all(options.targets.map((t,i)=>basic && t.provider==='wb' ? cards[i] : api.read(t)))
-  check(!basic || Date.now()-batch.created<120000,
+  check(!basic || Date.now()-batch.wbReadAt<120000,
     'Проверке WB больше двух минут. Сверьте галерею заново, когда площадка разрешит следующий запрос.')
   check(JSON.stringify(cards)===JSON.stringify(latest),'Карточка изменилась. Проверьте фото повторно.')
   progress('Отправляем фото. Дождитесь ответа площадок.')
@@ -490,7 +547,7 @@ async function verifyResult({api,options,plans},results) {
 const $ = id => document.getElementById(id)
 const send = message => parent.postMessage({ pluginMessage:message }, '*')
 const labels = { ozon:'Ozon', wb:'WB' }
-let keys={}, saved=false, nextKeys={}, storageReply, storageFailed=false
+let keys={}, api, saved=false, nextKeys={}, storageReply, storageFailed=false
 let account={}, screen='settings', busy=false, mode='append'
 const connected = () => !!(account.ozon || account.wb)
 const fields = ['client','apiKey','token']
@@ -532,6 +589,7 @@ function setup() {
 }
 function activate(value,remember) {
   keys=value
+  api=marketplace(keys)
   saved=remember
   account={ozon:!!(keys.client && keys.apiKey),wb:!!keys.token}
   $('ozon').checked=account.ozon
@@ -678,7 +736,7 @@ function review() {
     row.append(line,make('h2',p.title || p.code),make('p',(p.code || '')+' · '+(p.provider==='wb'?'nmID ':'ID ')+p.id))
     row.append(make('div',mode==='append'?'Добавим с позиции '+p.first:'Заменим все фото'+(p.video?' · видео сохраняем':''),'summary'))
     if(p.provider==='wb') row.append(make('p',draft.api.wbType==='basic' ?
-      'Базовый токен · подтвердите за две минуты. Не редактируйте галерею параллельно. Между загрузками WB требуется 30 минут.' :
+      'Базовый токен · проверка действует две минуты с момента чтения карточки. Не редактируйте галерею параллельно. Между загрузками WB требуется 30 минут.' :
       'Персональный токен · '+(p.links?'для сокращения галереи нужны ссылки.':'фото отправятся напрямую в WB.')))
     $('plans').append(row)
   }
@@ -754,8 +812,12 @@ async function action() {
     return
   }
   if(cards().some(p=>!account[p]))return setup()
-  const targets=cards().map(provider=>({provider, kind:provider==='wb'?'nmID':$('kind').value,
-    value:$(provider==='wb'?'nm':'offer').value.trim()}))
+  const shared=$('searchMode').value==='shared'
+  const targets=cards().map(provider=>{
+    const wb=provider==='wb'
+    if(shared) return {provider,kind:wb?'vendorCode':'offer',value:$('sellerArticle').value.trim()}
+    return {provider,kind:$(wb?'wbKind':'kind').value,value:$(wb?'nm':'offer').value.trim()}
+  })
   if(targets.some(t=>!t.value)) throw Error('Укажите товар для каждой выбранной площадки.')
   options={mode,targets}
   files=[]
@@ -782,8 +844,8 @@ async function prepare() {
         nodes[i].data=canvas.toDataURL('image/jpeg',0.92).split(',')[1]
       } finally { bitmap.close() }
     }
-    const response=await prepareBatch(marketplace({...keys}),options,batch,dimensions)
-    if(version===captured && files){draft=response;review()}
+    const response=await prepareBatch(api,options,batch,dimensions)
+    if(version===captured && files===batch){draft=response;review()}
   } catch(e) {if(version===captured)notice(e.message,true)}
   finally {if(version===captured){files=null;busy=false;draw()}}
 }
@@ -835,7 +897,25 @@ $('back').onclick=edit
 $('confirmed').onchange=$('shared').onchange=draw
 $('append').onclick=()=>choose('append')
 $('replace').onclick=()=>choose('replace')
-$('kind').onchange=()=>{$('offer').placeholder=$('kind').value==='sku'?'SKU Ozon':'Артикул продавца';$('offer').value='';$('ozon').checked=true;draw()}
+$('searchMode').onchange=()=>{
+  const shared=$('searchMode').value==='shared'
+  $('destinations').classList.toggle('shared-search',shared)
+  $('sellerArticle').hidden=!shared
+  if(!shared && $('sellerArticle').value) {
+    if(!$('offer').value && $('kind').value==='offer') $('offer').value=$('sellerArticle').value
+    if(!$('nm').value && $('wbKind').value==='vendorCode') $('nm').value=$('sellerArticle').value
+  }
+  draw()
+}
+function changeIdentifier(input, provider, numeric, placeholder) {
+  input.value=''
+  input.placeholder=placeholder
+  input.inputMode=numeric?'numeric':'text'
+  $(provider).checked=true
+  draw()
+}
+$('kind').onchange=()=>changeIdentifier($('offer'),'ozon',$('kind').value==='sku',$('kind').value==='sku'?'SKU Ozon':'Артикул продавца')
+$('wbKind').onchange=()=>changeIdentifier($('nm'),'wb',$('wbKind').value==='nmID',$('wbKind').value==='nmID'?'Артикул WB (nmID)':'Артикул продавца')
 $('refresh').onclick=()=>send({type:'refresh'})
 $('state').onclick=$('settingsBtn').onclick=setup
 $('remember').onchange=()=>{memoryText();draw()}

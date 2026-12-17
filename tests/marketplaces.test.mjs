@@ -118,6 +118,9 @@ import { generateKeyPairSync, verify } from 'node:crypto'
 const options={mode:'replace',targets:[oz,wb]}
 const dimensions=[{width:900,height:1200}]
 const files=[new Blob([jpeg],{type:'image/jpeg'})]
+function withPreview(api) {
+  return {...api, preview:async target=>({card:await api.read(target),readAt:Date.now()})}
+}
 test('Reject invalid sizes, formats, target IDs and duplicate destinations',()=>{
   validate(options,files,dimensions)
   assert.throws(()=>validate(options,[],[]))
@@ -136,7 +139,7 @@ test('Explicit replacement and link consent, no uploads during preview, no repla
   let writes=0,shares=0
   const api={read:t=>t===oz?oc:wc,sendOzon(){writes++;return '42'},replaceWb(){writes++;return {provider:'wb',accepted:1}}}
   const host=()=>{shares++;return newPhotos.slice(0,1)}
-  const batch=await prepareBatch(api,options,files,dimensions)
+  const batch=await prepareBatch(withPreview(api),options,files,dimensions)
   await assert.rejects(()=>publish(batch,false,true,()=>{},host))
   await assert.rejects(()=>publish(batch,true,false,()=>{},host))
   assert.deepEqual([writes,shares],[0,0])
@@ -148,7 +151,7 @@ test('Explicit replacement and link consent, no uploads during preview, no repla
 test('Block both writes when a gallery changes after review',async()=>{
   let stale=false,writes=0
   const api={read:t=>t===wb?wc:stale?{...oc,photos:[]}:oc,sendOzon(){writes++},replaceWb(){writes++}}
-  const batch=await prepareBatch(api,options,files,dimensions)
+  const batch=await prepareBatch(withPreview(api),options,files,dimensions)
   stale=true
   await assert.rejects(()=>publish(batch,true,true,()=>{},()=>newPhotos.slice(0,1)),/изменилась/)
   assert.equal(writes,0)
@@ -175,8 +178,8 @@ test('Ticket is signed, limited to the file size and carries no IP or seller ide
 })
 
 test('Stale WB snapshot blocks publishing before links are created',async()=>{
-  const batch=await prepareBatch({read:()=>wc},{mode:'replace',targets:[wb]},files,dimensions)
-  batch.created-=121000
+  const batch=await prepareBatch(withPreview({read:()=>wc}),{mode:'replace',targets:[wb]},files,dimensions)
+  batch.wbReadAt-=121000
   await assert.rejects(()=>publish(batch,true,true,()=>{},()=>assert.fail()),/устарела/)
 })
 
@@ -209,7 +212,81 @@ test('Personal WB token uses direct slots with pacing and stops after a partial 
 test('Recheck WB gallery with a personal token, block a changed destination',async()=>{
   let reads=0
   const api={wbType:'personal',read:()=>++reads===1?wc:{...wc,version:'modified'},sendWb:()=>assert.fail()}
-  const batch=await prepareBatch(api,{mode:'append',targets:[wb]},files,dimensions)
+  const batch=await prepareBatch(withPreview(api),{mode:'append',targets:[wb]},files,dimensions)
   await assert.rejects(()=>publish(batch,false,false,()=>{}),/изменилась/)
   assert.equal(reads,2)
+})
+
+test('WB seller article uses exact text including leading zeros, slash and case across pages',async()=>{
+  const target={provider:'wb',kind:'vendorCode',value:'001/Аb'}
+  validate({mode:'append',targets:[target]},files,dimensions)
+  const row={nmID:123,vendorCode:target.value,photos:[]}
+  let first=true
+  const api=marketplace(keys,async(url,init)=>{
+    const {settings}=JSON.parse(init.body)
+    assert.equal(settings.filter.textSearch,target.value)
+    if(first) {
+      first=false
+      assert.deepEqual(settings.cursor,{limit:100})
+      return Response.json({cards:[{...row,vendorCode:'001/АB'},{...row,vendorCode:'001/Аb-2'}],cursor:{total:100,nmID:98,updatedAt:'date'}})
+    }
+    assert.deepEqual(settings.cursor,{limit:100,nmID:98,updatedAt:'date'})
+    return Response.json({cards:[row],cursor:{total:1}})
+  })
+  assert.equal((await api.read(target)).id,'123')
+  assert.throws(()=>wbCard({cards:[row]},{...target,value:'123'}),/не найдена/)
+})
+
+test('Ambiguous WB seller articles on different pages stop the preview',async()=>{
+  const target={...wb,kind:'vendorCode',value:'00123'}
+  let calls=0
+  const api=marketplace(keys,async()=>{
+    calls++
+    return Response.json({cards:[{nmID:calls,vendorCode:'00123',photos:[]}],
+      cursor:{total:calls===1?100:1,updatedAt:'next',nmID:calls}})
+  })
+  await assert.rejects(api.preview(target),/несколько карточек/)
+  assert.equal(calls,2)
+})
+
+test('Previews share in-flight reads only in the current account; fresh reads, writes and expiry evict old snapshots',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000})
+  let requests=0
+  const fetcher=async(url)=>{
+    if(url.endsWith('/pictures/import')) return Response.json({task_id:42})
+    requests++
+    return Response.json({items:[item]})
+  }
+  const api=marketplace(keys,fetcher)
+  const [a,b]=await Promise.all([api.preview(oz),api.preview(oz)])
+  assert.equal(a,b)
+  assert.equal(requests,1)
+  t.mock.timers.tick(59000)
+  assert.equal((await api.preview(oz)).readAt,a.readAt)
+  t.mock.timers.tick(1001)
+  assert.notEqual((await api.preview(oz)).readAt,a.readAt)
+  assert.equal(requests,2)
+  await marketplace({...keys,client:'456'},fetcher).preview(oz)
+  assert.equal(requests,3)
+  await api.read(oz)
+  await api.preview(oz)
+  assert.equal(requests,5)
+  await api.sendOzon(a.card,'replace',newPhotos)
+  await api.preview(oz)
+  assert.equal(requests,6)
+})
+
+test('Failed WB lookups are retried and an uncertain WB write invalidates its preview',async()=>{
+  const target={...wb,kind:'vendorCode',value:'AB/12'}
+  let reads=0
+  const api=marketplace(keys,async url=>{
+    if(!url.includes('/cards/list')) return Response.json({error:true})
+    reads++
+    return Response.json({cards:reads===1?[]:[{nmID:123,vendorCode:'AB/12',photos:[]}]})
+  })
+  await assert.rejects(api.preview(target),/не найдена/)
+  const {card}=await api.preview(target)
+  assert.equal((await api.sendWb(card,1,[jpeg])).accepted,0)
+  await api.preview(target)
+  assert.equal(reads,3)
 })

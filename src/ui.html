@@ -58,6 +58,9 @@ section{margin-top:17px}
 .wb{background:#f9e7fb;color:#9c168e}
 .market input[type=text]{flex:1;width:100%}
 .market select{padding:0 5px;font-size:12px}
+.shared-search .market{display:inline-flex;margin-right:14px}
+.shared-search .market .row{display:none}
+#sellerArticle{display:block;width:100%;cursor:text}
 .market:has(:not(:checked)[type=checkbox]) .row{opacity:.55}
 #mode,#wbType{display:flex;gap:3px;padding:3px;border-radius:10px;margin:8px 0;background:var(--well)}
 #mode button,#wbType button{flex:1;height:32px;border:1px solid transparent;background:none;color:var(--muted)}
@@ -131,8 +134,10 @@ article .summary{margin-top:6px;font-weight:550}
     </div>
   </div>
   <div id="editor">
-    <section>
-      <div class="line"><h2>Куда загрузить</h2><small>Одна или обе площадки</small></div>
+    <section id="destinations" class="shared-search">
+      <div class="line"><h2>Куда загрузить</h2>
+        <select id="searchMode" aria-label="Способ поиска товара"><option value="shared">По артикулу продавца</option><option value="separate">Отдельно по площадкам</option></select>
+      </div>
       <div class="market">
         <label><input type="checkbox" id="ozon"><span class="mark ozon">Ozon</span></label>
         <div class="row"><select id="kind" aria-label="Идентификатор Ozon"><option value="offer">Артикул</option><option value="sku">SKU</option></select>
@@ -140,8 +145,10 @@ article .summary{margin-top:6px;font-weight:550}
       </div>
       <div class="market">
         <label><input type="checkbox" id="wb"><span class="mark wb">WB</span></label>
-        <div class="row"><input id="nm" type="text" inputmode="numeric" placeholder="Артикул WB (nmID)" aria-label="Артикул WB"></div>
+        <div class="row"><select id="wbKind" aria-label="Идентификатор WB"><option value="vendorCode">Артикул</option><option value="nmID">nmID</option></select>
+          <input id="nm" type="text" placeholder="Артикул продавца" aria-label="Товар WB" maxlength="256"></div>
       </div>
+      <input id="sellerArticle" type="text" placeholder="Артикул продавца" aria-label="Артикул продавца для выбранных площадок" maxlength="256" autocomplete="off">
     </section>
     <section>
       <h2>Как загрузить</h2>
@@ -187,7 +194,7 @@ article .summary{margin-top:6px;font-weight:550}
 const $ = id => document.getElementById(id)
 const send = message => parent.postMessage({ pluginMessage:message }, '*')
 const labels = { ozon:'Ozon', wb:'WB' }
-let keys={}, saved=false, nextKeys={}, storageReply, storageFailed=false
+let keys={}, api, saved=false, nextKeys={}, storageReply, storageFailed=false
 let account={}, screen='settings', busy=false, mode='append'
 const connected = () => !!(account.ozon || account.wb)
 const fields = ['client','apiKey','token']
@@ -229,6 +236,7 @@ function setup() {
 }
 function activate(value,remember) {
   keys=value
+  api=marketplace(keys)
   saved=remember
   account={ozon:!!(keys.client && keys.apiKey),wb:!!keys.token}
   $('ozon').checked=account.ozon
@@ -375,7 +383,7 @@ function review() {
     row.append(line,make('h2',p.title || p.code),make('p',(p.code || '')+' · '+(p.provider==='wb'?'nmID ':'ID ')+p.id))
     row.append(make('div',mode==='append'?'Добавим с позиции '+p.first:'Заменим все фото'+(p.video?' · видео сохраняем':''),'summary'))
     if(p.provider==='wb') row.append(make('p',draft.api.wbType==='basic' ?
-      'Базовый токен · подтвердите за две минуты. Не редактируйте галерею параллельно. Между загрузками WB требуется 30 минут.' :
+      'Базовый токен · проверка действует две минуты с момента чтения карточки. Не редактируйте галерею параллельно. Между загрузками WB требуется 30 минут.' :
       'Персональный токен · '+(p.links?'для сокращения галереи нужны ссылки.':'фото отправятся напрямую в WB.')))
     $('plans').append(row)
   }
@@ -451,8 +459,12 @@ async function action() {
     return
   }
   if(cards().some(p=>!account[p]))return setup()
-  const targets=cards().map(provider=>({provider, kind:provider==='wb'?'nmID':$('kind').value,
-    value:$(provider==='wb'?'nm':'offer').value.trim()}))
+  const shared=$('searchMode').value==='shared'
+  const targets=cards().map(provider=>{
+    const wb=provider==='wb'
+    if(shared) return {provider,kind:wb?'vendorCode':'offer',value:$('sellerArticle').value.trim()}
+    return {provider,kind:$(wb?'wbKind':'kind').value,value:$(wb?'nm':'offer').value.trim()}
+  })
   if(targets.some(t=>!t.value)) throw Error('Укажите товар для каждой выбранной площадки.')
   options={mode,targets}
   files=[]
@@ -479,8 +491,8 @@ async function prepare() {
         nodes[i].data=canvas.toDataURL('image/jpeg',0.92).split(',')[1]
       } finally { bitmap.close() }
     }
-    const response=await prepareBatch(marketplace({...keys}),options,batch,dimensions)
-    if(version===captured && files){draft=response;review()}
+    const response=await prepareBatch(api,options,batch,dimensions)
+    if(version===captured && files===batch){draft=response;review()}
   } catch(e) {if(version===captured)notice(e.message,true)}
   finally {if(version===captured){files=null;busy=false;draw()}}
 }
@@ -532,7 +544,25 @@ $('back').onclick=edit
 $('confirmed').onchange=$('shared').onchange=draw
 $('append').onclick=()=>choose('append')
 $('replace').onclick=()=>choose('replace')
-$('kind').onchange=()=>{$('offer').placeholder=$('kind').value==='sku'?'SKU Ozon':'Артикул продавца';$('offer').value='';$('ozon').checked=true;draw()}
+$('searchMode').onchange=()=>{
+  const shared=$('searchMode').value==='shared'
+  $('destinations').classList.toggle('shared-search',shared)
+  $('sellerArticle').hidden=!shared
+  if(!shared && $('sellerArticle').value) {
+    if(!$('offer').value && $('kind').value==='offer') $('offer').value=$('sellerArticle').value
+    if(!$('nm').value && $('wbKind').value==='vendorCode') $('nm').value=$('sellerArticle').value
+  }
+  draw()
+}
+function changeIdentifier(input, provider, numeric, placeholder) {
+  input.value=''
+  input.placeholder=placeholder
+  input.inputMode=numeric?'numeric':'text'
+  $(provider).checked=true
+  draw()
+}
+$('kind').onchange=()=>changeIdentifier($('offer'),'ozon',$('kind').value==='sku',$('kind').value==='sku'?'SKU Ozon':'Артикул продавца')
+$('wbKind').onchange=()=>changeIdentifier($('nm'),'wb',$('wbKind').value==='nmID',$('wbKind').value==='nmID'?'Артикул WB (nmID)':'Артикул продавца')
 $('refresh').onclick=()=>send({type:'refresh'})
 $('state').onclick=$('settingsBtn').onclick=setup
 $('remember').onchange=()=>{memoryText();draw()}

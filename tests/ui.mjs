@@ -6,6 +6,7 @@ const testWb='fixture.'+Buffer.from(JSON.stringify({acc:1,s:2,t:false})).toStrin
 const testPersonal='fixture.'+Buffer.from(JSON.stringify({acc:3,for:'self',s:2,t:false})).toString('base64url')+'.invalid'
 let expectedWb=testWb
 const writes=[], uploads=[], calls=[]
+const lookups=[]
 const launch = process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}
 const browser = await chromium.launch(launch)
 try {
@@ -47,7 +48,10 @@ try {
       assert.equal(head['api-key'],'fixture-only-oz')
       assert.equal(head['client-id'],'124')
       assert(!head.authorization)
-      if(u.pathname.endsWith('/product/info/list'))return json({items:[{id:12,offer_id:'A-100',name:'Термокружка · 450 мл',primary_image:['https://example.com/1'],images:['https://example.com/2']}]})
+      if(u.pathname.endsWith('/product/info/list')){
+        lookups.push(JSON.parse(body))
+        return json({items:[{id:12,offer_id:'A-100',name:'Термокружка · 450 мл',primary_image:['https://example.com/1'],images:['https://example.com/2']}]})
+      }
       if(u.pathname.endsWith('/import/info'))return json({result:{items:[{offer_id:'A-100',status:'imported'}]}})
       writes.push(body)
       return json({task_id:9})
@@ -55,7 +59,10 @@ try {
     if(u.hostname==='content-api.wildberries.ru'){
       assert.equal(head.authorization,expectedWb)
       assert(!head['api-key'])
-      if(u.pathname.endsWith('/cards/list'))return json({cards:[{nmID:345,title:'Термокружка · 450 мл',vendorCode:'A-100',photos:[1,2,3].map(n=>({big:'https://example.com/'+n+'.webp'}))}]})
+      if(u.pathname.endsWith('/cards/list')){
+        lookups.push(JSON.parse(body).settings.filter.textSearch)
+        return json({cards:[{nmID:345,title:'Термокружка · 450 мл',vendorCode:'A-100',photos:[1,2,3].map(n=>({big:'https://example.com/'+n+'.webp'}))}]})
+      }
       writes.push(head['x-photo-number']||body)
       return json({error:false})
     }
@@ -99,8 +106,7 @@ try {
   figma.currentPage.selection=selection
   await events.selectionchange()
   await page.waitForSelector('figure img[src]')
-  await page.fill('#offer','A-100')
-  await page.fill('#nm','345')
+  await page.fill('#sellerArticle','A-100')
   await page.selectOption('#width','900')
   await page.locator('figure').first().press('ArrowRight')
   assert.equal(await page.locator('figcaption').first().textContent(),'Объём')
@@ -111,6 +117,14 @@ try {
   await page.click('#replace')
   await page.click('#action')
   await page.waitForSelector('#plans article')
+  assert(lookups.includes('A-100'))
+  assert(lookups.some(row=>row.offer_id?.[0]==='A-100'))
+  assert.equal(await page.locator('#plans article').count(),2)
+  await page.click('#back')
+  await page.click('#action')
+  await page.waitForSelector('#plans article')
+  assert.equal(lookups.length,2)
+  assert(!JSON.stringify(storage).includes('A-100'))
   assert.equal(writes.length,0);assert.equal(uploads.length,0)
   assert(await page.isDisabled('#action'))
   await shot('review')
@@ -169,6 +183,8 @@ try {
   await shot('stored')
   await page.click('#back')
   await page.uncheck('#ozon')
+  await page.selectOption('#searchMode','separate')
+  await page.selectOption('#wbKind','nmID')
   await page.fill('#nm','345')
   const before=calls.length
   await page.click('#action')
@@ -178,6 +194,7 @@ try {
   await page.waitForSelector('#outcome article')
   assert.deepEqual(writes.slice(4),['4','5'])
   assert.deepEqual(calls.slice(before),Array(4).fill('content-api.wildberries.ru'))
+  assert.equal(lookups.at(-1),'345')
   assert.equal(uploads.length,4)
   await page.click('#back')
   await page.click('#settingsBtn')

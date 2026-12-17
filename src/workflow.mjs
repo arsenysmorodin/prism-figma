@@ -34,8 +34,8 @@ export function validate({mode,targets},files,dimensions) {
   check(targets.length>=1 && targets.length<=2 && new Set(targets.map(t=>t.provider)).size===targets.length,'Выберите площадки.')
   for(const {provider,kind,value} of targets) {
     check(value && value.length<=256,'Укажите артикул товара.')
-    check((provider==='wb' && kind==='nmID') || (provider==='ozon' && ['sku','offer'].includes(kind)),'Неверный тип артикула.')
-    if(provider==='wb' || kind==='sku') check(/^[1-9]\d{0,14}$/.test(value),'Для SKU Ozon и артикула WB нужны цифры.')
+    check((provider==='wb' && ['vendorCode','nmID'].includes(kind)) || (provider==='ozon' && ['sku','offer'].includes(kind)),'Неверный тип артикула.')
+    if(kind==='nmID' || kind==='sku') check(/^[1-9]\d{0,14}$/.test(value),'Для SKU Ozon и nmID WB нужны цифры.')
   }
   check(files.length && files.length<=30 && files.length===dimensions.length,'Выберите от 1 до 30 фото.')
   check(files.reduce((n,f)=>n+f.size,0)<=96000000,'Пакет больше 96 МБ. Уменьшите ширину.')
@@ -55,9 +55,11 @@ export function validate({mode,targets},files,dimensions) {
 
 export async function prepareBatch(api,options,files,dimensions) {
   validate(options,files,dimensions)
-  const cards=await Promise.all(options.targets.map(api.read))
+  const snapshots=await Promise.all(options.targets.map(api.preview))
+  const cards=snapshots.map(snapshot=>snapshot.card)
   const plans=cards.map(card=>placement(card,options.mode,files.length,api.wbType))
-  return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),created:Date.now(),used:false}
+  const wbReadAt=snapshots.find(snapshot=>snapshot.card.provider==='wb')?.readAt
+  return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),wbReadAt,created:Date.now(),used:false}
 }
 
 export async function publish(batch,confirmed,allowed,progress,host=share) {
@@ -67,12 +69,12 @@ export async function publish(batch,confirmed,allowed,progress,host=share) {
   check(!relay||allowed===true,'Подтвердите создание ссылок.')
   batch.used=true
   const basic = api.wbType!=='personal' && plans.some(p=>p.provider==='wb')
-  check(!basic || Date.now()-batch.created<120000,'Проверка WB устарела. Проверьте карточку ещё раз.')
+  check(!basic || Date.now()-batch.wbReadAt<120000,'Проверка WB устарела. Проверьте карточку ещё раз.')
   const links=relay ? await host(files,progress) : []
   if(!basic || plans.length>1) progress('Повторно проверяем '+(basic?'Ozon':'галереи')+'…')
   // Basic WB tokens can be throttled on a second read. Use the reviewed snapshot for at most two minutes.
   const latest=await Promise.all(options.targets.map((t,i)=>basic && t.provider==='wb' ? cards[i] : api.read(t)))
-  check(!basic || Date.now()-batch.created<120000,
+  check(!basic || Date.now()-batch.wbReadAt<120000,
     'Проверке WB больше двух минут. Сверьте галерею заново, когда площадка разрешит следующий запрос.')
   check(JSON.stringify(cards)===JSON.stringify(latest),'Карточка изменилась. Проверьте фото повторно.')
   progress('Отправляем фото. Дождитесь ответа площадок.')

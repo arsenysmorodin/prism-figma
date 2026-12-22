@@ -39,6 +39,7 @@ try {
   }
   vm.runInNewContext(await readFile('figma/code.js','utf8'),{figma,__html__:''})
   await page.exposeFunction('fromPlugin',msg=>figma.ui.onmessage(msg))
+  let uploadedBytes
   await page.route('https://**/*',async route=>{
     const req=route.request(), u=new URL(req.url()), head=req.headers()
     const json=body=>route.fulfill({json:body,headers:{'Access-Control-Allow-Origin':'*'}})
@@ -71,7 +72,9 @@ try {
       assert.deepEqual(Object.keys(JSON.parse(body)),['size'])
       return json({ticket:'test'})
     }
+    if(req.method()==='GET' && u.pathname.endsWith('.jpg')) return route.fulfill({body:uploadedBytes,contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'}})
     assert(u.pathname.endsWith('/photos/upload'))
+    uploadedBytes=blob
     assert.equal(head['content-type'],'image/jpeg')
     assert.equal(blob[0],255)
     uploads.push(blob.length)
@@ -209,6 +212,10 @@ try {
   assert.deepEqual(storage,{})
   await restart()
   await page.waitForSelector('#settings:visible')
+  const beforeDiagnostic=calls.length
+  await page.click('#testRelay')
+  await page.getByText(/Проверка пройдена/).waitFor()
+  assert.deepEqual(calls.slice(beforeDiagnostic),['prism-figma.vercel.app',...Array(2).fill('ecymyxemqbzyyryhtupl.supabase.co')])
   assert.deepEqual(errors,[])
   console.log('OK · first run, storage, deletion, session only, export, reorder, review, both marketplaces, secret isolation, status, WB append, personal/basic switch, mismatch, local-only files')
 } finally { await browser.close() }

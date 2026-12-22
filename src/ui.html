@@ -183,6 +183,7 @@ article .summary{margin-top:6px;font-weight:550}
       <p id="memory">Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.</p>
       <p><a href="https://prism-figma.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer">Как обрабатываются фото и ключи</a></p>
     </div>
+    <button class="link" id="testRelay">Проверить загрузку тестового JPG</button>
     <button class="link" id="erase" hidden>Удалить все ключи с компьютера</button>
   </div>
   <div id="outcome" hidden></div>
@@ -566,6 +567,35 @@ $('wbKind').onchange=()=>changeIdentifier($('nm'),'wb',$('wbKind').value==='nmID
 $('refresh').onclick=()=>send({type:'refresh'})
 $('state').onclick=$('settingsBtn').onclick=setup
 $('remember').onchange=()=>{memoryText();draw()}
+$('testRelay').onclick=()=>run(async()=>{
+  const canvas=document.createElement('canvas')
+  canvas.width=900
+  canvas.height=1200
+  const ctx=canvas.getContext('2d')
+  const pixels=ctx.createImageData(canvas.width,canvas.height)
+  for(let i=0;i<pixels.data.length;i+=4){
+    const gray=Math.floor(Math.random()*256)
+    pixels.data.set([gray,gray,gray,255],i)
+  }
+  ctx.putImageData(pixels,0,0)
+  const file=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9))
+  if(!file) throw Error('Не удалось создать тестовый JPG.')
+  const [url]=await share([file],notice)
+  notice('Проверяем скачивание тестового JPG…')
+  let downloaded
+  try {
+    const response=await fetch(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(120000)})
+    if(!response.ok) throw new Problem('Скачивание JPG · Supabase вернул HTTP '+response.status+'.')
+    downloaded=new Uint8Array(await response.arrayBuffer())
+  } catch(e) {
+    if(e instanceof Problem) throw e
+    throw Error('Скачивание JPG · не удалось получить файл из Supabase.')
+  }
+  const original=new Uint8Array(await file.arrayBuffer())
+  if(downloaded.length!==original.length || !original.every((byte,i)=>byte===downloaded[i]))
+    throw Error('Скачивание JPG · полученный файл отличается от отправленного.')
+  notice('Проверка пройдена. Тестовый JPG ('+Math.round(file.size/1024)+' КБ) загружен и скачан из Figma.')
+})
 $('erase').onclick=()=>run(()=>storeKeys(true))
 $('ozonClear').onclick=()=>{delete nextKeys.client;delete nextKeys.apiKey;$('client').value=$('apiKey').value='';placeholders()}
 $('wbClear').onclick=()=>{delete nextKeys.token;delete nextKeys.wbType;$('token').value='';placeholders()}

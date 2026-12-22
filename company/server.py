@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import requests
 from PIL import Image, UnidentifiedImageError
 from cryptography.fernet import Fernet
+from itsdangerous import BadData, URLSafeTimedSerializer
 from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
 os.umask(0o077)
@@ -33,6 +34,7 @@ if not re.fullmatch(r"https://[a-zA-Z0-9.-]+", origin):
 admin = os.environ["PRISM_ADMIN_TOKEN"]
 if len(admin) < 32:
     raise RuntimeError("Use a random PRISM_ADMIN_TOKEN of at least 32 characters")
+form_signer = URLSafeTimedSerializer(admin, salt="prism-cabinet-form-v1")
 cipher = Fernet(os.environ["PRISM_MASTER_KEY"])
 digest = lambda value: hashlib.sha256(value.encode()).hexdigest()
 photo_lock = threading.Lock()
@@ -92,8 +94,10 @@ def cabinet():
         return Response(status=401, headers={"WWW-Authenticate": 'Basic realm="PRISM"'})
     issued = None
     if request.method == "POST":
-        if request.headers.get("Origin") != origin:
-            abort(403)
+        try:
+            form_signer.loads(request.form.get("csrf", ""), max_age=86400)
+        except BadData:
+            abort(403, "Обновите страницу кабинета и отправьте форму ещё раз.")
         action = request.form.get("action")
         with closing(db()) as conn, conn:
             if action == "issue":
@@ -131,7 +135,7 @@ def cabinet():
                 abort(400)
     with closing(db()) as conn:
         tokens = conn.execute("SELECT id,label FROM tokens ORDER BY id DESC").fetchall()
-    return render_template("cabinet.html", tokens=tokens, issued=issued, ozon=bool(key("ozon")), wb=key("wb").get("wbType"))
+    return render_template("cabinet.html", csrf=form_signer.dumps(secrets.token_urlsafe(24)), tokens=tokens, issued=issued, ozon=bool(key("ozon")), wb=key("wb").get("wbType"))
 
 
 @app.get("/plugin.zip")

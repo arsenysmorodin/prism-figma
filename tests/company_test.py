@@ -19,8 +19,11 @@ from company import server
 class CompanyWorkflow(unittest.TestCase):
     def test_cabinet_plugin_and_photos(self):
         client = server.app.test_client()
+        page = client.get("/", auth=("admin", server.admin)).text
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page)[1]
+        self.assertEqual(page.count('<form '), page.count('name="csrf"'))
         def edit(**data):
-            return client.post("/", auth=("admin", server.admin), headers={"Origin":server.origin}, data=data)
+            return client.post("/", auth=("admin", server.admin), headers={"Origin":"null"}, data={**data,"csrf":csrf})
         self.assertEqual(client.get("/").status_code, 401)
         self.assertEqual(client.post("/", auth=("admin",server.admin), data={"action":"issue"}).status_code,403)
         self.assertEqual(client.get("/api/account").status_code,401)

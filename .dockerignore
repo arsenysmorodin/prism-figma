@@ -1,0 +1,9 @@
+**
+!company/
+!company/**
+!figma/
+!figma/**
+!src/
+!src/**
+!build.mjs
+**/__pycache__/

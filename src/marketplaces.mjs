@@ -128,12 +128,12 @@ export function marketplace(keys, fetcher = fetch, wait = ms => new Promise(reso
   const wbType = keys.wbType || 'basic'
   const previews = { ozon: new Map(), wb: new Map() }
   function oz(path, body) {
-    check(keys.client && keys.apiKey, 'Подключите Ozon в настройках.')
+    check(keys.companyToken || (keys.client && keys.apiKey), 'Подключите Ozon в настройках.')
     return request(fetcher, 'ozon', path, { 'Client-Id': keys.client, 'Api-Key': keys.apiKey }, body)
   }
 
   function wild(path, body, extra = {}) {
-    validateWbToken(keys.token,wbType)
+    if (!keys.companyToken) validateWbToken(keys.token,wbType)
     return request(fetcher, 'wb', path, { Authorization: keys.token, ...extra }, body)
   }
 

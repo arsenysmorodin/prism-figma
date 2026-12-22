@@ -8,3 +8,5 @@ node_modules/
 *.log
 supabase/.temp/
 public/prism-figma.zip
+
+__pycache__/

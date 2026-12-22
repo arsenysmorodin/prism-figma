@@ -163,6 +163,7 @@ article .summary{margin-top:6px;font-weight:550}
     <label class="row" id="relay"><input id="shared" type="checkbox"><span id="relayText"></span></label>
   </div>
   <div id="settings" hidden>
+    <div id="localAccess">
     <p class="intro">Подключите одну или обе площадки. Каждый ключ передаётся только в API своей площадки.</p>
     <div class="line"><span class="mark ozon">Ozon</span><span>Доступ к карточкам и фото</span>
       <button class="link" id="ozonClear" hidden>Убрать</button></div>
@@ -178,6 +179,8 @@ article .summary{margin-top:6px;font-weight:550}
     </div>
     <div class="inputs"><input id="token" aria-describedby="wbHelp"  autocomplete="off" type="password" placeholder="Персональный токен WB" aria-label="Токен WB" maxlength="4096"></div>
     <p id="wbHelp" aria-live="polite"></p>
+    </div>
+    <div id="companyAccess" hidden><label>Токен компании<input id="companyToken" type="password" autocomplete="off" placeholder="prism_…"></label><p>Получите токен у администратора в кабинете PRISM.</p></div>
     <div class="note">
       <label class="row"><input type="checkbox" id="remember" checked>Запомнить на этом компьютере</label>
       <p id="memory">Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.</p>
@@ -336,12 +339,12 @@ function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => 
   const wbType = keys.wbType || 'basic'
   const previews = { ozon: new Map(), wb: new Map() }
   function oz(path, body) {
-    check(keys.client && keys.apiKey, 'Подключите Ozon в настройках.')
+    check(keys.companyToken || (keys.client && keys.apiKey), 'Подключите Ozon в настройках.')
     return request(fetcher, 'ozon', path, { 'Client-Id': keys.client, 'Api-Key': keys.apiKey }, body)
   }
 
   function wild(path, body, extra = {}) {
-    validateWbToken(keys.token,wbType)
+    if (!keys.companyToken) validateWbToken(keys.token,wbType)
     return request(fetcher, 'wb', path, { Authorization: keys.token, ...extra }, body)
   }
 
@@ -549,12 +552,46 @@ async function verifyResult({api,options,plans},results) {
 
 const $ = id => document.getElementById(id)
 const send = message => parent.postMessage({ pluginMessage:message }, '*')
+const companyOrigin = ''
+$('companyAccess').hidden=!companyOrigin
+$('localAccess').hidden=!!companyOrigin
+if(companyOrigin) $('memory').parentElement.querySelector('a').parentElement.hidden=true
+async function companyAccount(token) {
+  if(!/^prism_[A-Za-z0-9_-]{43}$/.test(token || '')) throw Error('Введите токен компании.')
+  const response=await fetch(companyOrigin+'/api/account',{headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)})
+  if(!response.ok) throw Error('Проверьте доступ компании (HTTP '+response.status+').')
+  const account=await response.json()
+  if(!account.ozon && !account.wb) throw Error('Администратору нужно подключить магазин в кабинете.')
+  return {companyToken:token,ozon:account.ozon,wb:account.wb,wbType:account.wbType}
+}
+function companyTransport(url,init) {
+  const target=new URL(url)
+  const provider=target.origin==='https://api-seller.ozon.ru'?'ozon':'wb'
+  const headers=new Headers(init.headers)
+  headers.delete('Client-Id')
+  headers.delete('Api-Key')
+  headers.set('Authorization','Bearer '+keys.companyToken)
+  return fetch(companyOrigin+'/api/'+provider+target.pathname+target.search,{...init,headers})
+}
+async function shareCompany(files,progress) {
+  const links=[]
+  for(const file of files) {
+    progress('Загружаем JPG на сервер компании · '+(links.length+1)+' из '+files.length)
+    const response=await fetch(companyOrigin+'/api/photos',{method:'POST',headers:{Authorization:'Bearer '+keys.companyToken,'Content-Type':'image/jpeg'},body:file,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(120000)})
+    if(!response.ok) throw Error('Сервер компании отклонил JPG (HTTP '+response.status+').')
+    const {url}=await response.json()
+    if(new URL(url).origin!==companyOrigin) throw Error('Сервер компании вернул неверную ссылку.')
+    links.push(url)
+  }
+  return links
+}
+const photoHost=companyOrigin?shareCompany:share
 const labels = { ozon:'Ozon', wb:'WB' }
 let keys={}, api, saved=false, nextKeys={}, storageReply, storageFailed=false
 let account={}, screen='settings', busy=false, mode='append'
 const connected = () => !!(account.ozon || account.wb)
 const fields = ['client','apiKey','token']
-function resetInputs() { for(const id of fields) $(id).value='' }
+function resetInputs() { $('companyToken').value=''; for(const id of fields) $(id).value='' }
 function memoryText() {
   $('memory').textContent=$('remember').checked
     ? 'Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.'
@@ -592,9 +629,9 @@ function setup() {
 }
 function activate(value,remember) {
   keys=value
-  api=marketplace(keys)
+  api=marketplace(keys,companyOrigin?companyTransport:fetch)
   saved=remember
-  account={ozon:!!(keys.client && keys.apiKey),wb:!!keys.token}
+  account=companyOrigin?{ozon:!!keys.ozon,wb:!!keys.wb}:{ozon:!!(keys.client && keys.apiKey),wb:!!keys.token}
   $('ozon').checked=account.ozon
   $('wb').checked=account.wb
   resetInputs()
@@ -603,8 +640,9 @@ function activate(value,remember) {
   else setup()
 }
 async function storeKeys(clear=false) {
-  const value=clear ? {} : {...nextKeys}
-  if(!clear) {
+  let value=clear ? {} : {...nextKeys}
+  if(companyOrigin && !clear) value=await companyAccount($('companyToken').value.trim() || keys.companyToken)
+  else if(!clear) {
     for(const id of fields) if($(id).value.trim()) value[id]=$(id).value.trim()
     if(Boolean(value.client)!==Boolean(value.apiKey)) throw Error('Для Ozon укажите и Client-Id, и Api-Key.')
     if(value.client && !/^[1-9]\d*$/.test(value.client)) throw Error('Client-Id должен состоять из цифр.')
@@ -618,7 +656,7 @@ async function storeKeys(clear=false) {
   }
   const remember=!clear && $('remember').checked
   if(remember || saved || clear) {
-    const ok=await new Promise(resolve=>{storageReply=resolve;send({type:'remember',keys:remember?value:null})})
+    const ok=await new Promise(resolve=>{storageReply=resolve;send({type:'remember',keys:remember?(companyOrigin?{companyToken:value.companyToken}:value):null})})
     if(!ok) throw Error(remember?'Не удалось записать ключи. Снимите галочку для работы в текущем сеансе.':'Не удалось удалить ключи с компьютера. Повторите попытку.')
   }
   activate(value,remember)
@@ -749,7 +787,7 @@ function review() {
   $('confirmed').checked = $('shared').checked = false
   $('destructive').hidden = mode !== 'replace'
   $('relay').hidden = !draft.relay
-  $('relayText').textContent = 'Разрешаю передать JPG в Supabase. Каждый, у кого есть временная ссылка, сможет открыть фото в течение часа.'
+  $('relayText').textContent = (companyOrigin?'Разрешаю временно разместить JPG на сервере компании.':'Разрешаю передать JPG в Supabase.')+' Каждый, у кого есть временная ссылка, сможет открыть фото в течение часа.'
   draw()
 }
 function showResults() {
@@ -798,7 +836,7 @@ async function action() {
   if(screen==='review') {
     notice('Отправляем фото. Дождитесь ответа площадок.')
     try {
-      results=await publish(draft,$('confirmed').checked,$('shared').checked,notice)
+      results=await publish(draft,$('confirmed').checked,$('shared').checked,notice,photoHost)
       showResults()
     } catch (e) {
       edit()
@@ -852,13 +890,18 @@ async function prepare() {
   } catch(e) {if(version===captured)notice(e.message,true)}
   finally {if(version===captured){files=null;busy=false;draw()}}
 }
-window.onmessage = event=>{
+window.onmessage = async event=>{
   if (event.source && event.source!==parent && event.source!==window && event.source!==top) return
   const msg=event.data.pluginMessage
   if(!msg)return
   if(msg.type==='stored'){storageReply?.(msg.ok);storageReply=null;return}
   if(msg.type==='access'){
     storageFailed=!!msg.storageFailed
+    if(companyOrigin) {
+      try {activate(msg.keys?.companyToken?await companyAccount(msg.keys.companyToken):{},!!msg.keys)}
+      catch(e) {activate({},!!msg.keys); $('erase').hidden=false; notice(e.message,true)}
+      return
+    }
     if(msg.keys?.token) {
       try {
         // Older installations only stored the token. Infer its type once without contacting WB.
@@ -935,16 +978,16 @@ $('testRelay').onclick=()=>run(async()=>{
   ctx.putImageData(pixels,0,0)
   const file=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9))
   if(!file) throw Error('Не удалось создать тестовый JPG.')
-  const [url]=await share([file],notice)
+  const [url]=await photoHost([file],notice)
   notice('Проверяем скачивание тестового JPG…')
   let downloaded
   try {
     const response=await fetch(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(120000)})
-    if(!response.ok) throw new Problem('Скачивание JPG · Supabase вернул HTTP '+response.status+'.')
+    if(!response.ok) throw new Problem('Скачивание JPG · сервер вернул HTTP '+response.status+'.')
     downloaded=new Uint8Array(await response.arrayBuffer())
   } catch(e) {
     if(e instanceof Problem) throw e
-    throw Error('Скачивание JPG · не удалось получить файл из Supabase.')
+    throw Error('Скачивание JPG · не удалось получить файл с сервера.')
   }
   const original=new Uint8Array(await file.arrayBuffer())
   if(downloaded.length!==original.length || !original.every((byte,i)=>byte===downloaded[i]))

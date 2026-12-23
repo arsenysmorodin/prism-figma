@@ -15,7 +15,8 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import requests
+from werkzeug.exceptions import HTTPException
+from .jobs import register
 from PIL import Image, UnidentifiedImageError
 from cryptography.fernet import Fernet
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -66,6 +67,9 @@ def credentials():
             "SELECT 1 FROM tokens WHERE hash=?", (digest(token),)
         ).fetchone():
             abort(401)
+
+
+    return digest(token)
 
 
 @app.after_request
@@ -149,9 +153,9 @@ def plugin_zip():
                 manifest["networkAccess"] = {"allowedDomains":[origin], "reasoning":"Доступ к корпоративному серверу PRISM."}
                 data = json.dumps(manifest, ensure_ascii=False)
             elif name == "code.js":
-                data = data.replace("prism-marketplaces-v1", "prism-company-" + urlsplit(origin).hostname)
+                data = data.replace("prism-company-prism-figma-arsenysmorodin.msk1.amvera.tech", "prism-company-" + urlsplit(origin).hostname)
             else:
-                data = data.replace("const companyOrigin = ''", "const companyOrigin = " + json.dumps(origin))
+                data = data.replace('https://prism-figma-arsenysmorodin.msk1.amvera.tech', origin)
             dest.writestr(name, data)
     result.seek(0)
     return send_file(result, mimetype="application/zip", download_name="prism-company.zip", as_attachment=True)
@@ -163,48 +167,15 @@ def account():
     return jsonify(ozon=bool(key("ozon")), wb=bool(key("wb")), wbType=key("wb").get("wbType","basic"))
 
 
-paths = {
-    "ozon": {"v3/product/info/list","v2/product/pictures/import","v1/product/import/info"},
-    "wb": {"content/v2/get/cards/list","content/v3/media/file","content/v3/media/save"}
-}
+photo_signer = URLSafeTimedSerializer(admin, salt="prism-upload-receipt-v1")
+register(app, db, credentials, key, origin, photos, photo_signer)
 
 
-@app.post("/api/<provider>/<path:path>")
-def forward(provider, path):
-    credentials()
-    if path not in paths.get(provider, ()):
-        abort(404)
-    store = key(provider)
-    if not store:
-        abort(403)
-    if provider == "ozon":
-        host = "https://api-seller.ozon.ru/"
-        headers = {"Client-Id":store["client"], "Api-Key":store["apiKey"]}
-    else:
-        host = "https://content-api.wildberries.ru/"
-        headers = {"Authorization":store["token"]}
-    headers["Content-Type"] = request.content_type or ""
-    if path.endswith("/media/file"):
-        if request.mimetype != "multipart/form-data":
-            abort(415)
-        for name in ("X-Nm-Id","X-Photo-Number"):
-            value = request.headers.get(name, "")
-            if not re.fullmatch(r"[1-9]\d{0,14}", value):
-                abort(400)
-            headers[name] = value
-    elif request.mimetype != "application/json" or not request.content_length or request.content_length > 262144:
-        abort(400)
-    try:
-        with tempfile.SpooledTemporaryFile(max_size=262144) as body:
-            shutil.copyfileobj(request.stream, body)
-            body.seek(0)
-            with requests.post(host + path, params={"locale":"ru"} if path.endswith("/cards/list") else None,
-                               headers=headers, data=body, timeout=(8,65), allow_redirects=False) as upstream:
-                if not 200 <= upstream.status_code < 300:
-                    return jsonify(error=True), upstream.status_code if upstream.status_code >= 400 else 502
-                return jsonify(upstream.json())
-    except (requests.RequestException, ValueError):
-        abort(502)
+@app.errorhandler(HTTPException)
+def api_error(error):
+    if request.path.startswith("/api/"):
+        return jsonify(error=error.description), error.code
+    return error
 
 
 def prune():
@@ -226,7 +197,7 @@ threading.Thread(target=cleanup, daemon=True).start()
 
 @app.post("/api/photos")
 def upload():
-    credentials()
+    owner = credentials()
     size = request.content_length
     if request.mimetype != "image/jpeg" or not size or not 256 <= size <= 32_000_000:
         abort(400)
@@ -253,7 +224,7 @@ def upload():
             pending.rename(photos / name)
         finally:
             pending.unlink(missing_ok=True)
-    return jsonify(url=origin+"/photos/"+name)
+    return jsonify(url=origin+"/photos/"+name, receipt=photo_signer.dumps([owner, name]))
 
 
 @app.get("/photos/<name>")

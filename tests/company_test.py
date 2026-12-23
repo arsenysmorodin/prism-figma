@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import tempfile
+import time
 import unittest
 import zipfile
 from unittest.mock import patch, MagicMock
@@ -44,20 +45,35 @@ class CompanyWorkflow(unittest.TestCase):
         self.assertEqual(manifest["networkAccess"]["allowedDomains"],[server.origin])
         self.assertIn(server.origin.encode(),bundle.read("ui.html"))
         self.assertNotIn(b"prism-marketplaces-v1",bundle.read("code.js"))
-        upstream=MagicMock(status_code=200)
-        upstream.json.return_value={"items":[]}
-        with patch.object(server.requests,"post") as post:
-            post.return_value.__enter__.return_value=upstream
-            r=client.post("/api/ozon/v3/product/info/list",json={"offer_id":["001"]},headers=headers)
-            self.assertEqual(r.json,{"items":[]})
-            self.assertEqual(post.call_args.kwargs["headers"]["Api-Key"],secret)
-            self.assertNotIn("Authorization",post.call_args.kwargs["headers"])
         self.assertEqual(client.post("/api/ozon/v1/other",json={},headers=headers).status_code,404)
         photo=io.BytesIO()
         Image.new("RGB",(900,1200)).save(photo,format="JPEG")
         r=client.post("/api/photos",data=photo.getvalue(),content_type="image/jpeg",headers=headers)
         self.assertEqual(r.status_code,200)
         path=r.json["url"].removeprefix(server.origin)
+        receipt = r.json["receipt"]
+        options = {"mode":"replace","targets":[{"provider":"ozon","kind":"offer","value":"001"}]}
+        specs = [{"size":len(photo.getvalue()),"width":900,"height":1200}]
+        def execute(**cmd):
+            self.assertEqual(cmd["keys"]["apiKey"], secret)
+            if cmd["action"] == "prepare":
+                return {"plans":[{"provider":"ozon"}],"options":options}
+            self.assertEqual(cmd["images"][0]["url"],server.origin+path)
+            return [{"provider":"ozon","task":"24"}]
+        with patch("company.jobs.Worker.call",side_effect=execute) as worker:
+            job = client.post("/api/jobs",json={**options,"images":specs},headers=headers).json
+            url = "/api/jobs/"+job["id"]
+            body = {"receipts":[receipt],"confirmed":False}
+            self.assertEqual(client.post(url+"/publish",json=body,headers=headers).status_code,400)
+            body["confirmed"]=True
+            self.assertEqual(client.post(url+"/publish",json=body,headers=headers).status_code,202)
+            for _ in range(100):
+                state = client.get(url,headers=headers).json
+                if state["state"] != "sending": break
+                time.sleep(.01)
+            self.assertEqual(state["results"],[{"provider":"ozon","task":"24"}])
+            self.assertEqual(client.post(url+"/publish",json=body,headers=headers).json["state"],"done")
+            self.assertEqual(worker.call_count,2)
         with client.get(path) as response:
             self.assertEqual(response.data,photo.getvalue())
         self.assertEqual(client.post("/api/photos",data=b"x"*500,content_type="image/jpeg",headers=headers).status_code,422)

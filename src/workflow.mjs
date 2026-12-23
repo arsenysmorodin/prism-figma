@@ -1,36 +1,6 @@
 import { check, explain, Problem } from './errors.mjs'
 import { placement } from './marketplaces.mjs'
 
-const ticketUrl = 'https://prism-figma.vercel.app/api/ticket'
-const photosUrl = 'https://ecymyxemqbzyyryhtupl.supabase.co/functions/v1/photos'
-
-export async function share(files, progress, fetcher = fetch) {
-  const links=[]
-  for(const file of files) {
-    progress('Временные ссылки · '+(links.length+1)+' из '+files.length)
-    const post = async (url,headers,body) => {
-      const stage=url===ticketUrl ? "Получение разрешения" : "Загрузка JPG"
-      const endpoint=new URL(url).hostname
-      try {
-        const r=await fetcher(url,{method:'POST',headers,body,redirect:'error',referrerPolicy:'no-referrer',
-          credentials:'omit',signal:AbortSignal.timeout(120000)})
-        check(r.status!==429,'Достигнут лимит временных фото. Повторите позже.')
-        check(r.ok,stage+' · '+endpoint+' вернул HTTP '+r.status+'. Карточки остались без изменений.')
-        try { return await r.json() } catch { throw new Problem(stage+' · '+endpoint+' вернул неожиданный ответ вместо JSON. Карточки остались без изменений.') }
-      } catch(e) {
-        if(e instanceof Problem) throw e
-        throw new Problem(stage+' · нет ответа от '+endpoint+'. Проверьте доступ к этому адресу из сети компьютера. Карточки остались без изменений.')
-      }
-    }
-    const {ticket}=await post(ticketUrl,{'Content-Type':'application/json'},JSON.stringify({size:file.size}))
-    check(typeof ticket==='string','Не получено разрешение на загрузку.')
-    const {id}=await post(photosUrl+'/upload',{'Content-Type':'image/jpeg','x-prism-ticket':ticket},file)
-    check(/^[a-f0-9-]{36}$/.test(id),'Не получена ссылка на фото.')
-    links.push(photosUrl+'/'+id+'.jpg')
-  }
-  return links
-}
-
 export function validate({mode,targets},files,dimensions) {
   check(['append','replace'].includes(mode),'Выберите способ загрузки.')
   check(targets.length>=1 && targets.length<=2 && new Set(targets.map(t=>t.provider)).size===targets.length,'Выберите площадки.')
@@ -64,7 +34,7 @@ export async function prepareBatch(api,options,files,dimensions) {
   return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),wbReadAt,created:Date.now(),used:false}
 }
 
-export async function publish(batch,confirmed,allowed,progress,host=share) {
+export async function publish(batch,confirmed,allowed,progress,host) {
   const {api,cards,options,files,plans,relay}=batch
   check(!batch.used && Date.now()-batch.created<300000,'Проверка устарела. Проверьте карточки заново.')
   check(options.mode==='append'||confirmed===true,'Подтвердите замену.')

@@ -163,28 +163,11 @@ article .summary{margin-top:6px;font-weight:550}
     <label class="row" id="relay"><input id="shared" type="checkbox"><span id="relayText"></span></label>
   </div>
   <div id="settings" hidden>
-    <div id="localAccess">
-    <p class="intro">Подключите одну или обе площадки. Каждый ключ передаётся только в API своей площадки.</p>
-    <div class="line"><span class="mark ozon">Ozon</span><span>Доступ к карточкам и фото</span>
-      <button class="link" id="ozonClear" hidden>Убрать</button></div>
-    <div class="inputs">
-      <input id="client" type="text" autocomplete="off" inputmode="numeric" placeholder="Client-Id" aria-label="Client-Id Ozon" maxlength="25">
-      <input id="apiKey" type="password" autocomplete="off" placeholder="Api-Key" aria-label="Api-Key Ozon" maxlength="512">
-    </div>
-    <div class="line"><span class="mark wb">WB</span><span>«Контент» с правом записи</span>
-      <button class="link" id="wbClear" hidden>Убрать</button></div>
-    <div id="wbType" role="group" aria-label="Тип токена WB">
-      <button id="personal" aria-pressed="true">Персональный</button>
-      <button id="basic" aria-pressed="false">Базовый</button>
-    </div>
-    <div class="inputs"><input id="token" aria-describedby="wbHelp"  autocomplete="off" type="password" placeholder="Персональный токен WB" aria-label="Токен WB" maxlength="4096"></div>
-    <p id="wbHelp" aria-live="polite"></p>
-    </div>
-    <div id="companyAccess" hidden><label>Токен компании<input id="companyToken" type="password" autocomplete="off" placeholder="prism_…"></label><p>Получите токен у администратора в кабинете PRISM.</p></div>
+    <div id="companyAccess"><label>Токен компании<input id="companyToken" type="password" autocomplete="off" placeholder="prism_…"></label><p>Получите токен у администратора в кабинете PRISM.</p></div>
     <div class="note">
       <label class="row"><input type="checkbox" id="remember" checked>Запомнить на этом компьютере</label>
       <p id="memory">Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.</p>
-      <p><a href="https://prism-figma.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer">Как обрабатываются фото и ключи</a></p>
+      <p><a href="https://prism-figma-arsenysmorodin.msk1.amvera.tech" target="_blank" rel="noopener noreferrer">Кабинет PRISM</a></p>
     </div>
     <button class="link" id="testRelay">Проверить загрузку тестового JPG</button>
     <button class="link" id="erase" hidden>Удалить все ключи с компьютера</button>
@@ -194,473 +177,54 @@ article .summary{margin-top:6px;font-weight:550}
 </main>
 <footer><button id="back" hidden>Назад</button><button class="primary" id="action">Проверить карточки</button></footer>
 <script>
-class Problem extends Error {
-  constructor(message, status = 400) {
-    super(message)
-    this.status = status
-  }
-}
-
-function check(condition, message, status) {
-  if (!condition) throw new Problem(message, status)
-}
-
-function explain(error) {
-  return error instanceof Problem ? error.message : 'Не удалось выполнить запрос. Проверьте подключение и повторно проверьте карточку.'
-}
-
-
-
-const ozon = 'https://api-seller.ozon.ru'
-const wb = 'https://content-api.wildberries.ru'
-const label = { ozon: 'Ozon', wb: 'WB' }
-
-function wbTokenKind(token) {
-  check(token, 'Подключите Wildberries в настройках.')
-  let claims
-  try {
-    const parts = token.split('.')
-    if (parts.length === 3 && parts.every(Boolean)) {
-      claims = JSON.parse(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/')))
-    }
-  } catch {}
-  check(claims && Number.isSafeInteger(claims.s), 'Вставьте токен WB целиком из раздела «Интеграции».')
-  check(!claims.t && claims.acc !== 2, 'Тестовый токен WB работает только в песочнице.')
-  const type = claims.acc === 3 && claims.for === 'self' ? 'personal' :
-    claims.acc === 1 && !claims.for ? 'basic' : null
-  check(type, 'Используйте персональный или базовый токен WB. Сервисные токены не поддерживаются.')
-  return {type, claims}
-}
-
-function validateWbToken(token, selected = 'basic') {
-  const {type,claims} = wbTokenKind(token)
-  check(type === selected, type === 'personal' ?
-    'Это персональный токен WB. Выберите «Персональный» для собственной локальной интеграции.' :
-    'Это базовый токен WB. Выберите «Базовый».')
-  check(!claims.exp || claims.exp * 1000 > Date.now(), 'Истёк срок токена WB.')
-  check(claims.s & 2, 'У токена WB нет прав на «Контент».')
-  check(!(claims.s & (1 << 30)), 'Токен WB позволяет только чтение. Нужна запись контента.')
-  return type
-}
-
-async function request(fetcher, provider, path, headers, body) {
-  const multipart = body instanceof FormData
-  const prefix = label[provider] + ' · '
-  try {
-    const r = await fetcher((provider === 'ozon' ? ozon : wb) + path, {
-      method: 'POST', credentials:'omit', referrerPolicy:'no-referrer', redirect: 'error', signal: AbortSignal.timeout(multipart ? 60000 : 20000),
-      headers: multipart ? headers : { ...headers, 'Content-Type': 'application/json' },
-      body: multipart ? body : JSON.stringify(body)
-    })
-    const value = await r.json().catch(() => null)
-    check(r.status !== 400 || provider !== 'ozon', prefix + 'проверьте Client-Id, артикул и параметры запроса (400).')
-    check(![401,403].includes(r.status), prefix + 'проверьте ключ и его права (' + r.status + ').')
-    if (r.status===429) {
-      const wait=Number(r.headers.get('X-Ratelimit-Retry')||r.headers.get('Retry-After'))
-      throw new Problem(prefix+'лимит запросов. '+(wait>0?'Повторите через '+Math.ceil(wait/60)+' мин.':
-        'Подождите перед повторной проверкой.'))
-    }
-    check(r.ok && value && typeof value === 'object', prefix + 'нет подтверждения от API (HTTP ' + r.status + ').')
-    check(!value.error && !value.errorText && !value.errors?.length, prefix + 'API отклонил запрос. Проверьте данные карточки.')
-    return value
-  } catch (error) {
-    if (error instanceof Problem) throw error
-    throw new Problem(prefix + 'нет ответа. Проверьте сеть и текущее состояние карточки.')
-  }
-}
-
-function urls(input) {
-  const values = typeof input === 'string' ? [input] : input
-  check(Array.isArray(values) && values.every(x => typeof x === 'string' && /^https?:\/\//i.test(x)),
-    'Ozon · не удалось прочитать ссылки на старые фото. Загрузка остановлена.')
-  return values
-}
-
-function ozonCard(data, target) {
-  const product = data.items?.[0]
-  check(data.items?.length === 1 && product?.id && product.offer_id && !product.is_archived &&
-    (target.kind === 'sku' ? String(product.sku) === target.value : product.offer_id === target.value),
-    'Ozon · проверьте артикул или SKU. Активная карточка не найдена.')
-  const main = urls(product.primary_image)
-  const rest = urls(product.images)
-  const colors = urls(product.color_image || [])
-  check(main.length <= 1 && colors.length <= 1, 'Ozon · неожиданная структура фото. Загрузка остановлена.')
-  // The main URL can also be the first element of images.
-  const photos = main.length && main[0] !== rest[0] ? [...main, ...rest] : [...rest]
-  return { provider: 'ozon', id: String(product.id), code: product.offer_id,
-    title: product.name, color: colors[0] || '', photos }
-}
-
-function matchesWb(card, target) {
-  return target.kind === 'vendorCode' ? card.vendorCode === target.value : String(card.nmID) === target.value
-}
-
-function wbCard(data, target) {
-  const found = data.cards?.filter(card => matchesWb(card, target))
-  check(found?.length, 'WB · карточка с таким артикулом не найдена.')
-  check(found.length === 1, 'WB · несколько карточек с таким артикулом продавца. Укажите nmID нужной карточки.')
-  const card = found[0]
-  check(/^[1-9]\d{0,14}$/.test(String(card.nmID)), 'WB · у найденной карточки нет корректного nmID.')
-  check(Array.isArray(card.photos) || card.photos === null, 'WB · не удалось прочитать галерею.')
-  const photos = (card.photos || []).map(p => p?.big)
-  check(photos.every(Boolean), 'WB · нет ссылок на старые фото.')
-  return { provider: 'wb', id: String(card.nmID), code: card.vendorCode, title: card.title,
-    photos, video: card.video || '', version: card.updatedAt }
-}
-
-function placement(card, mode, count, wbType = 'basic') {
-  check(['append', 'replace'].includes(mode), 'Выберите способ загрузки.')
-  check(Number.isInteger(count) && count > 0 && count <= 30, 'Выберите от 1 до 30 фото.')
-  const before = card.photos.length
-  const first = mode === 'append' ? before + 1 : 1
-  const after = first + count - 1
-  check(after <= 30, label[card.provider] + ' · уже есть ' + before + ' фото. В карточке поместится до 30.')
-  // Basic tokens cannot send bursts. With a personal token use direct slots whenever possible.
-  const links = card.provider === 'ozon' || after < before || (wbType === 'basic' && count > 1)
-  if(card.provider==='wb' && links && mode==='append') {
-    check(card.photos.every(u=>/^https:\/\/.+\.(jpe?g|webp|png|gif|bmp)(?:\?.*)?$/i.test(u)),
-      'WB · старые фото не имеют прямых ссылок. Добавляйте по одному фото.')
-  }
-  if (card.provider === 'wb' && links && card.video) {
-    check(/^https:\/\/.+\.(mp4|mov)$/i.test(card.video),
-      'WB · нет прямой ссылки на видео. Чтобы сохранить его, можно добавить в конец одно фото.')
-  }
-  return { provider: card.provider, id: card.id, title: card.title, code: card.code,
-    first, before, after, links, video: Boolean(card.video) }
-}
-
-function ozonPayload(card, mode, links) {
-  const gallery = mode === 'append' ? [...card.photos, ...links] : links
-  return { items: [{ offer_id: card.code, primary_image: gallery[0],
-    images: gallery.slice(1), color_image: card.color }] }
-}
-
-function marketplace(keys, fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve,ms))) {
-  const wbType = keys.wbType || 'basic'
-  const previews = { ozon: new Map(), wb: new Map() }
-  function oz(path, body) {
-    check(keys.companyToken || (keys.client && keys.apiKey), 'Подключите Ozon в настройках.')
-    return request(fetcher, 'ozon', path, { 'Client-Id': keys.client, 'Api-Key': keys.apiKey }, body)
-  }
-
-  function wild(path, body, extra = {}) {
-    if (!keys.companyToken) validateWbToken(keys.token,wbType)
-    return request(fetcher, 'wb', path, { Authorization: keys.token, ...extra }, body)
-  }
-
-  async function lookup(target) {
-    if (target.provider === 'ozon') {
-      const field = target.kind === 'sku' ? 'sku' : 'offer_id'
-      return ozonCard(await oz('/v3/product/info/list', { [field]: [target.value] }), target)
-    }
-    const limit = 100
-    const settings = { sort: { ascending: true }, cursor: { limit }, filter: { withPhoto: -1, textSearch: target.value } }
-    const matches = new Map()
-    const cursors = new Set()
-    while (true) {
-      const page = await wild('/content/v2/get/cards/list?locale=ru', { settings })
-      check(Array.isArray(page.cards), 'WB · не удалось прочитать список карточек.')
-      for (const card of page.cards) {
-        if (matchesWb(card, target)) matches.set(String(card.nmID), card)
-      }
-      if (matches.size > 1 || (target.kind === 'nmID' && matches.size)) break
-      if ((page.cursor?.total ?? page.cards.length) < limit) break
-      const { updatedAt, nmID } = page.cursor || {}
-      const cursorKey = JSON.stringify([updatedAt, nmID])
-      check(updatedAt && nmID && !cursors.has(cursorKey), 'WB · не удалось проверить все совпадения. Укажите nmID.')
-      cursors.add(cursorKey)
-      settings.cursor = { limit, updatedAt, nmID }
-    }
-    return wbCard({ cards: [...matches.values()] }, target)
-  }
-
-  function preview(target) {
-    const cache = previews[target.provider]
-    const key = JSON.stringify([target.kind, target.value])
-    const readAt = Date.now()
-    const cached = cache.get(key)
-    if (cached && readAt - cached.readAt < 60000) return cached.snapshot
-    cache.delete(key)
-    if (cache.size >= 100) cache.delete(cache.keys().next().value)
-    const snapshot = lookup(target).then(card => ({ card, readAt })).catch(error => {
-      if (cache.get(key)?.snapshot === snapshot) cache.delete(key)
-      throw error
-    })
-    cache.set(key, { readAt, snapshot })
-    return snapshot
-  }
-
-  function read(target) {
-    previews[target.provider].clear()
-    return lookup(target)
-  }
-
-  async function sendOzon(card, mode, links) {
-    previews.ozon.clear()
-    const data = await oz('/v2/product/pictures/import', ozonPayload(card, mode, links))
-    check(/^[1-9]\d*$/.test(String(data.task_id)) && (typeof data.task_id === 'string' || Number.isSafeInteger(data.task_id)),
-      'Ozon · нет номера задания. Проверьте галерею перед повтором.')
-    return String(data.task_id)
-  }
-
-  async function task(taskId, offer) {
-    const result = await oz('/v1/product/import/info', { task_id: taskId })
-    const item = result.result?.items?.find(row => row.offer_id === offer)
-    if (!item) return 'В очереди'
-    if (item.errors?.some(e => e.level !== 'warning') || item.status === 'failed') return 'Ошибка импорта. Проверьте карточку Ozon.'
-    return ({ imported: 'Импорт обработан', skipped: 'Изменения пропущены', moderating: 'На модерации' })[item.status] || 'В обработке'
-  }
-
-  async function sendWb(card, first, files, progress = () => {}) {
-    previews.wb.clear()
-    check(files.length===1 || wbType==='personal','WB · для нескольких фото с базовым токеном нужен единый список ссылок.')
-    let accepted = 0
-    try {
-      for (const file of files) {
-        if (accepted) await wait(700)
-        const slot = first + accepted
-        progress('Отправляем в WB · '+(accepted+1)+' из '+files.length)
-        const form = new FormData()
-        form.append('uploadfile', file instanceof Blob ? file : new Blob([file],{type:'image/jpeg'}), slot+'.jpg')
-        const result = await wild('/content/v3/media/file', form, {
-          'X-Nm-Id': card.id, 'X-Photo-Number': String(slot)
-        })
-        check(result.error === false, 'WB · нет подтверждения приёма файла.')
-        accepted++
-      }
-      return {provider:'wb', accepted}
-    } catch(error) {
-      return {provider:'wb', accepted, error:explain(error), uncertain:first+accepted}
-    }
-  }
-  async function replaceWb(card, links, mode) {
-    previews.wb.clear()
-    check(mode==='append'||mode==='replace','Укажите способ загрузки WB.')
-    const data=mode==='append' ? [...card.photos,...links] : [...links]
-    if(card.video)data.push(card.video)
-    const result = await wild('/content/v3/media/save', { nmId: Number(card.id), data })
-    check(result.error === false, 'WB · нет подтверждения приёма списка ссылок.')
-    return { provider: 'wb', accepted: links.length }
-  }
-  return { preview, read, sendOzon, sendWb, replaceWb, task, wbType }
-}
-
-
-
-
-const ticketUrl = 'https://prism-figma.vercel.app/api/ticket'
-const photosUrl = 'https://ecymyxemqbzyyryhtupl.supabase.co/functions/v1/photos'
-
-async function share(files, progress, fetcher = fetch) {
-  const links=[]
-  for(const file of files) {
-    progress('Временные ссылки · '+(links.length+1)+' из '+files.length)
-    const post = async (url,headers,body) => {
-      const stage=url===ticketUrl ? "Получение разрешения" : "Загрузка JPG"
-      const endpoint=new URL(url).hostname
-      try {
-        const r=await fetcher(url,{method:'POST',headers,body,redirect:'error',referrerPolicy:'no-referrer',
-          credentials:'omit',signal:AbortSignal.timeout(120000)})
-        check(r.status!==429,'Достигнут лимит временных фото. Повторите позже.')
-        check(r.ok,stage+' · '+endpoint+' вернул HTTP '+r.status+'. Карточки остались без изменений.')
-        try { return await r.json() } catch { throw new Problem(stage+' · '+endpoint+' вернул неожиданный ответ вместо JSON. Карточки остались без изменений.') }
-      } catch(e) {
-        if(e instanceof Problem) throw e
-        throw new Problem(stage+' · нет ответа от '+endpoint+'. Проверьте доступ к этому адресу из сети компьютера. Карточки остались без изменений.')
-      }
-    }
-    const {ticket}=await post(ticketUrl,{'Content-Type':'application/json'},JSON.stringify({size:file.size}))
-    check(typeof ticket==='string','Не получено разрешение на загрузку.')
-    const {id}=await post(photosUrl+'/upload',{'Content-Type':'image/jpeg','x-prism-ticket':ticket},file)
-    check(/^[a-f0-9-]{36}$/.test(id),'Не получена ссылка на фото.')
-    links.push(photosUrl+'/'+id+'.jpg')
-  }
-  return links
-}
-
-function validate({mode,targets},files,dimensions) {
-  check(['append','replace'].includes(mode),'Выберите способ загрузки.')
-  check(targets.length>=1 && targets.length<=2 && new Set(targets.map(t=>t.provider)).size===targets.length,'Выберите площадки.')
-  for(const {provider,kind,value} of targets) {
-    check(value && value.length<=256,'Укажите артикул товара.')
-    check((provider==='wb' && ['vendorCode','nmID'].includes(kind)) || (provider==='ozon' && ['sku','offer'].includes(kind)),'Неверный тип артикула.')
-    if(kind==='nmID' || kind==='sku') check(/^[1-9]\d{0,14}$/.test(value),'Для SKU Ozon и nmID WB нужны цифры.')
-  }
-  check(files.length && files.length<=30 && files.length===dimensions.length,'Выберите от 1 до 30 фото.')
-  check(files.reduce((n,f)=>n+f.size,0)<=96000000,'Пакет больше 96 МБ. Уменьшите ширину.')
-  files.forEach((file,i)=>{
-    const {width,height}=dimensions[i], prefix='Фото '+(i+1)+' · '
-    check(file.type==='image/jpeg' && file.size>0,prefix+'нужен JPG.')
-    if(targets.some(t=>t.provider==='ozon')) {
-      check(file.size<=10000000,prefix+'максимум 10 МБ для Ozon.')
-      check(width>=200 && height>=200 && width<=4320 && height<=7680,prefix+'для Ozon нужен размер от 200 × 200 до 4320 × 7680.')
-    }
-    if(targets.some(t=>t.provider==='wb')) {
-      check(file.size<=32000000,prefix+'максимум 32 МБ для WB.')
-      check(width>=700 && height>=900,prefix+'для WB нужно минимум 700 × 900. Увеличьте ширину.')
-    }
-  })
-}
-
-async function prepareBatch(api,options,files,dimensions) {
-  validate(options,files,dimensions)
-  const snapshots=await Promise.all(options.targets.map(api.preview))
-  const cards=snapshots.map(snapshot=>snapshot.card)
-  const plans=cards.map(card=>placement(card,options.mode,files.length,api.wbType))
-  const wbReadAt=snapshots.find(snapshot=>snapshot.card.provider==='wb')?.readAt
-  return {api,cards,plans,options,files,dimensions,relay:plans.some(p=>p.links),wbReadAt,created:Date.now(),used:false}
-}
-
-async function publish(batch,confirmed,allowed,progress,host=share) {
-  const {api,cards,options,files,plans,relay}=batch
-  check(!batch.used && Date.now()-batch.created<300000,'Проверка устарела. Проверьте карточки заново.')
-  check(options.mode==='append'||confirmed===true,'Подтвердите замену.')
-  check(!relay||allowed===true,'Подтвердите создание ссылок.')
-  batch.used=true
-  const basic = api.wbType!=='personal' && plans.some(p=>p.provider==='wb')
-  check(!basic || Date.now()-batch.wbReadAt<120000,'Проверка WB устарела. Проверьте карточку ещё раз.')
-  const links=relay ? await host(files,progress) : []
-  if(!basic || plans.length>1) progress('Повторно проверяем '+(basic?'Ozon':'галереи')+'…')
-  // Basic WB tokens can be throttled on a second read. Use the reviewed snapshot for at most two minutes.
-  const latest=await Promise.all(options.targets.map((t,i)=>basic && t.provider==='wb' ? cards[i] : api.read(t)))
-  check(!basic || Date.now()-batch.wbReadAt<120000,
-    'Проверке WB больше двух минут. Сверьте галерею заново, когда площадка разрешит следующий запрос.')
-  check(JSON.stringify(cards)===JSON.stringify(latest),'Карточка изменилась. Проверьте фото повторно.')
-  progress('Отправляем фото. Дождитесь ответа площадок.')
-  const results=await Promise.all(plans.map(async(plan,i)=>{
-    const card=cards[i]
-    try {
-      if(card.provider==='wb') return plan.links ? await api.replaceWb(card,links,options.mode) : await api.sendWb(card,plan.first,files,progress)
-      return {provider:'ozon',task:await api.sendOzon(card,options.mode,links)}
-    } catch(e) { return {provider:card.provider,error:explain(e)} }
-  }))
-  batch.files=[]
-  return results
-}
-
-async function verifyResult({api,options,plans},results) {
-  return Promise.all(results.map(async(r,i)=>{
-    const plan=plans[i]
-    try {
-      const service=r.task ? await api.task(r.task,plan.code) : ''
-      const now=await api.read(options.targets[i])
-      check(now.id===plan.id,'Карточка изменилась.')
-      return {provider:plan.provider,service,count:now.photos.length,expected:plan.after,missingVideo:plan.video&&!now.video}
-    } catch(e) {return {provider:plan.provider,error:explain(e)}}
-  }))
-}
-
 const $ = id => document.getElementById(id)
-const send = message => parent.postMessage({ pluginMessage:message }, '*')
-const companyOrigin = ''
-$('companyAccess').hidden=!companyOrigin
-$('localAccess').hidden=!!companyOrigin
-if(companyOrigin) $('memory').parentElement.querySelector('a').parentElement.hidden=true
-async function companyAccount(token) {
-  if(!/^prism_[A-Za-z0-9_-]{43}$/.test(token || '')) throw Error('Введите токен компании.')
-  const response=await fetch(companyOrigin+'/api/account',{headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)})
-  if(!response.ok) throw Error('Проверьте доступ компании (HTTP '+response.status+').')
-  const account=await response.json()
-  if(!account.ozon && !account.wb) throw Error('Администратору нужно подключить магазин в кабинете.')
-  return {companyToken:token,ozon:account.ozon,wb:account.wb,wbType:account.wbType}
-}
-function companyTransport(url,init) {
-  const target=new URL(url)
-  const provider=target.origin==='https://api-seller.ozon.ru'?'ozon':'wb'
-  const headers=new Headers(init.headers)
-  headers.delete('Client-Id')
-  headers.delete('Api-Key')
-  headers.set('Authorization','Bearer '+keys.companyToken)
-  return fetch(companyOrigin+'/api/'+provider+target.pathname+target.search,{...init,headers})
-}
-async function shareCompany(files,progress) {
-  const links=[]
-  for(const file of files) {
-    progress('Загружаем JPG на сервер компании · '+(links.length+1)+' из '+files.length)
-    const response=await fetch(companyOrigin+'/api/photos',{method:'POST',headers:{Authorization:'Bearer '+keys.companyToken,'Content-Type':'image/jpeg'},body:file,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(120000)})
-    if(!response.ok) throw Error('Сервер компании отклонил JPG (HTTP '+response.status+').')
-    const {url}=await response.json()
-    if(new URL(url).origin!==companyOrigin) throw Error('Сервер компании вернул неверную ссылку.')
-    links.push(url)
-  }
-  return links
-}
-const photoHost=companyOrigin?shareCompany:share
-const labels = { ozon:'Ozon', wb:'WB' }
-let keys={}, api, saved=false, nextKeys={}, storageReply, storageFailed=false
+const send = message => parent.postMessage({pluginMessage:message}, '*')
+const companyOrigin = 'https://prism-figma-arsenysmorodin.msk1.amvera.tech'
+const labels = {ozon:'Ozon', wb:'WB'}
+let keys={}, saved=false, storageReply, storageFailed=false
 let account={}, screen='settings', busy=false, mode='append'
 const connected = () => !!(account.ozon || account.wb)
-const fields = ['client','apiKey','token']
-function resetInputs() { $('companyToken').value=''; for(const id of fields) $(id).value='' }
+function resetInputs() { $('companyToken').value='' }
 function memoryText() {
-  $('memory').textContent=$('remember').checked
-    ? 'Ключи сохраняются в локальном хранилище плагина Figma. Оно не гарантирует шифрование. На общем компьютере снимите галочку.'
-    : 'Ключи будут доступны до закрытия плагина. После нажатия «Продолжить» сохранённая копия будет удалена.'
-}
-let wbChoice='personal'
-function chooseToken(type) {
-  wbChoice=type
-  const personal=type==='personal'
-  $('personal').setAttribute('aria-pressed',String(personal))
-  $('basic').setAttribute('aria-pressed',String(!personal))
-  const same=nextKeys.token && nextKeys.wbType===type
-  $('token').placeholder=same ? 'Токен добавлен' : (personal?'Персональный':'Базовый')+' токен WB'
-  $('wbHelp').textContent=personal ?
-    'Только для собственной локальной интеграции в Figma Desktop. Не передавайте токен сторонним сервисам.' :
-    'Между загрузками в WB должно пройти 30 минут. Пакет фото отправляется одним запросом по ссылкам.'
-}
-function placeholders() {
-  $('client').placeholder=nextKeys.client ? 'ID ··'+nextKeys.client.slice(-3) : 'Client-Id'
-  $('apiKey').placeholder=nextKeys.apiKey ? 'Ключ добавлен' : 'Api-Key'
-  chooseToken(wbChoice)
-  $('wbClear').hidden=!nextKeys.token
-  $('ozonClear').hidden=!nextKeys.client
-  $('erase').hidden=!connected()
-  $('erase').textContent=saved ? 'Удалить все ключи с компьютера' : 'Сбросить ключи сеанса'
-  memoryText()
+  $('memory').textContent=$('remember').checked ? 'Токен компании сохранится на этом компьютере.' : 'Токен будет доступен до закрытия плагина.'
 }
 function setup() {
-  nextKeys={...keys}
-  wbChoice=keys.wbType || 'personal'
   resetInputs()
   $('remember').checked=saved || (!connected() && !storageFailed)
-  placeholders()
+  $('erase').hidden=!saved && !connected()
+  memoryText()
   switchTo('settings')
+}
+async function server(path, {token=keys.companyToken, method='GET', data, file}={}) {
+  const headers={Authorization:'Bearer '+token}
+  if(file || data) headers['Content-Type']=file?'image/jpeg':'application/json'
+  const response=await fetch(companyOrigin+path, {method,headers,body:file || (data && JSON.stringify(data)),
+    credentials:'omit',redirect:'error',signal:AbortSignal.timeout(120000)})
+  const result=await response.json().catch(()=>null)
+  if(!response.ok || result==null) throw Error(result?.error || 'Amvera · HTTP '+response.status)
+  return result
+}
+async function companyAccount(token) {
+  if(!/^prism_[A-Za-z0-9_-]{43}$/.test(token || '')) throw Error('Введите токен компании.')
+  return {companyToken:token,...await server('/api/account',{token})}
 }
 function activate(value,remember) {
   keys=value
-  api=marketplace(keys,companyOrigin?companyTransport:fetch)
   saved=remember
-  account=companyOrigin?{ozon:!!keys.ozon,wb:!!keys.wb}:{ozon:!!(keys.client && keys.apiKey),wb:!!keys.token}
+  account={ozon:!!value.ozon,wb:!!value.wb}
   $('ozon').checked=account.ozon
   $('wb').checked=account.wb
-  resetInputs()
-  nextKeys={}
   if(connected()) edit()
-  else setup()
+  else {setup();if(value.companyToken)notice('Подключите магазин в кабинете PRISM.',true)}
 }
 async function storeKeys(clear=false) {
-  let value=clear ? {} : {...nextKeys}
-  if(companyOrigin && !clear) value=await companyAccount($('companyToken').value.trim() || keys.companyToken)
-  else if(!clear) {
-    for(const id of fields) if($(id).value.trim()) value[id]=$(id).value.trim()
-    if(Boolean(value.client)!==Boolean(value.apiKey)) throw Error('Для Ozon укажите и Client-Id, и Api-Key.')
-    if(value.client && !/^[1-9]\d*$/.test(value.client)) throw Error('Client-Id должен состоять из цифр.')
-    if(value.token) {
-      if(nextKeys.token && wbChoice!==nextKeys.wbType && !$('token').value.trim())
-        throw Error('Введите новый токен WB выбранного типа или верните прежний выбор.')
-      value.wbType=validateWbToken(value.token,wbChoice)
-    } else delete value.wbType
-    if(!value.apiKey && !value.token) throw Error('Подключите хотя бы одну площадку.')
-    if([value.token,value.apiKey].some(v=>v && !/^[!-~]+$/.test(v))) throw Error('В ключе есть пробелы или недопустимые символы.')
-  }
+  const value=clear?{}:await companyAccount($('companyToken').value.trim() || keys.companyToken)
   const remember=!clear && $('remember').checked
   if(remember || saved || clear) {
-    const ok=await new Promise(resolve=>{storageReply=resolve;send({type:'remember',keys:remember?(companyOrigin?{companyToken:value.companyToken}:value):null})})
-    if(!ok) throw Error(remember?'Не удалось записать ключи. Снимите галочку для работы в текущем сеансе.':'Не удалось удалить ключи с компьютера. Повторите попытку.')
+    const ok=await new Promise(resolve=>{storageReply=resolve;send({type:'remember',keys:remember?{companyToken:value.companyToken}:null})})
+    if(!ok) throw Error('Не удалось изменить сохранённый токен.')
   }
   activate(value,remember)
-  notice(clear?'Ключи удалены.':remember?'Ключи сохранены в Figma на этом компьютере.':'Ключи доступны до закрытия плагина.')
 }
 let version, nodes = [], selectedError = '', draft, files, options, results, drag, pending
 const cards = () => ['ozon','wb'].filter(p => $(p).checked)
@@ -678,7 +242,7 @@ function make(tag, text, css) {
 function draw() {
   const paired = connected()
   const edit = screen === 'edit', review = screen === 'review', settings = screen === 'settings'
-  $('heading').textContent = { edit:'Фото карточки', review:'Перед загрузкой', settings:'Ключи площадок', result:'Результат отправки' }[screen]
+  $('heading').textContent = { edit:'Фото карточки', review:'Перед загрузкой', settings:'Доступ компании', result:'Результат отправки' }[screen]
   $('state').textContent = paired ? [account.ozon?'Ozon':'',account.wb?'WB':''].filter(Boolean).join(' + ') : 'Первый запуск'
   $('state').classList.toggle('online', !!paired)
   $('state').disabled = $('settingsBtn').disabled = busy || settings || review || screen === 'result'
@@ -776,9 +340,9 @@ function review() {
     line.append(make('span',labels[p.provider],'mark '+p.provider), make('strong',p.before+' → '+p.after+' фото'))
     row.append(line,make('h2',p.title || p.code),make('p',(p.code || '')+' · '+(p.provider==='wb'?'nmID ':'ID ')+p.id))
     row.append(make('div',mode==='append'?'Добавим с позиции '+p.first:'Заменим все фото'+(p.video?' · видео сохраняем':''),'summary'))
-    if(p.provider==='wb') row.append(make('p',draft.api.wbType==='basic' ?
+    if(p.provider==='wb') row.append(make('p',draft.wbType==='basic' ?
       'Базовый токен · проверка действует две минуты с момента чтения карточки. Не редактируйте галерею параллельно. Между загрузками WB требуется 30 минут.' :
-      'Персональный токен · '+(p.links?'для сокращения галереи нужны ссылки.':'фото отправятся напрямую в WB.')))
+      'Персональный токен · '+(p.links?'для сокращения галереи нужны ссылки.':'Amvera отправит фото в WB.')))
     $('plans').append(row)
   }
   const sizes = new Set(draft.dimensions.map(d=>d.width+' × '+d.height))
@@ -787,7 +351,7 @@ function review() {
   $('confirmed').checked = $('shared').checked = false
   $('destructive').hidden = mode !== 'replace'
   $('relay').hidden = !draft.relay
-  $('relayText').textContent = (companyOrigin?'Разрешаю временно разместить JPG на сервере компании.':'Разрешаю передать JPG в Supabase.')+' Каждый, у кого есть временная ссылка, сможет открыть фото в течение часа.'
+  $('relayText').textContent='Разрешаю передать выбранные JPG на сервер компании для отправки в маркетплейсы. Временные ссылки действуют один час.'
   draw()
 }
 function showResults() {
@@ -807,7 +371,7 @@ function showResults() {
   $('outcome').append(make('p','Обработка может занять время. Перед повтором проверьте результат.'))
 }
 function edit() {
-  resetInputs(); nextKeys={}
+  resetInputs()
   if (screen === 'result') choose('append')
   draft = null
   switchTo('edit')
@@ -835,17 +399,28 @@ async function action() {
   if(screen==='settings')return storeKeys()
   if(screen==='review') {
     notice('Отправляем фото. Дождитесь ответа площадок.')
-    try {
-      results=await publish(draft,$('confirmed').checked,$('shared').checked,notice,photoHost)
-      showResults()
-    } catch (e) {
-      edit()
-      throw e
+    if (!draft.submitted) {
+      for (let i=draft.receipts.length;i<draft.files.length;i++) {
+        notice('Передаём JPG на Amvera · '+(i+1)+' из '+draft.files.length)
+        const upload=await server('/api/photos',{method:'POST',file:draft.files[i]})
+        draft.receipts.push(upload.receipt)
+      }
+      await server('/api/jobs/'+draft.id+'/publish',{method:'POST',data:{receipts:draft.receipts,confirmed:$('confirmed').checked}})
+      draft.submitted=true
+      draft.files=[]
     }
+    notice('Amvera отправляет фото…')
+    let status
+    do {
+      status=await server('/api/jobs/'+draft.id)
+      if(status.state==='sending') await new Promise(resolve=>setTimeout(resolve,1500))
+    } while(status.state==='sending')
+    results=status.results || draft.plans.map(p=>({provider:p.provider,error:'Ответ не сохранён. Проверьте результат перед повторной отправкой.'}))
+    showResults()
     return
   }
   if(screen==='result') {
-    const updates=await verifyResult(draft,results)
+    const updates=await server('/api/jobs/'+draft.id+'/verify',{method:'POST'})
     for (const s of updates) {
       $('status-'+s.provider).textContent=s.error || [s.service ? s.service + '.' : '','Сейчас '+s.count+' фото, ожидается '+s.expected+'.',
         s.missingVideo?'Проверьте видео.':'','Количество не подтверждает содержимое.'].filter(Boolean).join(' ')
@@ -885,7 +460,8 @@ async function prepare() {
         nodes[i].data=canvas.toDataURL('image/jpeg',0.92).split(',')[1]
       } finally { bitmap.close() }
     }
-    const response=await prepareBatch(api,options,batch,dimensions)
+    const job=await server('/api/jobs',{method:'POST',data:{...options,images:dimensions.map((d,i)=>({...d,size:batch[i].size}))}})
+    const response={...job,receipts:[],relay:true,dimensions,files:batch}
     if(version===captured && files===batch){draft=response;review()}
   } catch(e) {if(version===captured)notice(e.message,true)}
   finally {if(version===captured){files=null;busy=false;draw()}}
@@ -897,24 +473,8 @@ window.onmessage = async event=>{
   if(msg.type==='stored'){storageReply?.(msg.ok);storageReply=null;return}
   if(msg.type==='access'){
     storageFailed=!!msg.storageFailed
-    if(companyOrigin) {
-      try {activate(msg.keys?.companyToken?await companyAccount(msg.keys.companyToken):{},!!msg.keys)}
-      catch(e) {activate({},!!msg.keys); $('erase').hidden=false; notice(e.message,true)}
-      return
-    }
-    if(msg.keys?.token) {
-      try {
-        // Older installations only stored the token. Infer its type once without contacting WB.
-        msg.keys.wbType=msg.keys.wbType || wbTokenKind(msg.keys.token).type
-        validateWbToken(msg.keys.token,msg.keys.wbType)
-      } catch(e) {
-        activate(msg.keys,true)
-        setup()
-        notice(e.message,true)
-        return
-      }
-    }
-    activate(msg.keys||{},!!msg.keys)
+    try {activate(msg.keys?.companyToken?await companyAccount(msg.keys.companyToken):{},!!msg.keys)}
+    catch(e) {activate({},!!msg.keys);notice(e.message,true)}
     if(storageFailed)notice('Хранилище Figma недоступно. Введите ключи для этого сеанса.',true)
     return
   }
@@ -978,15 +538,15 @@ $('testRelay').onclick=()=>run(async()=>{
   ctx.putImageData(pixels,0,0)
   const file=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9))
   if(!file) throw Error('Не удалось создать тестовый JPG.')
-  const [url]=await photoHost([file],notice)
+  const {url}=await server('/api/photos',{method:'POST',file,token:$('companyToken').value.trim() || keys.companyToken})
+  if(new URL(url).origin!==companyOrigin) throw Error('Неожиданный адрес фото.')
   notice('Проверяем скачивание тестового JPG…')
   let downloaded
   try {
     const response=await fetch(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(120000)})
-    if(!response.ok) throw new Problem('Скачивание JPG · сервер вернул HTTP '+response.status+'.')
+    if(!response.ok) throw new Error('Скачивание JPG · сервер вернул HTTP '+response.status+'.')
     downloaded=new Uint8Array(await response.arrayBuffer())
   } catch(e) {
-    if(e instanceof Problem) throw e
     throw Error('Скачивание JPG · не удалось получить файл с сервера.')
   }
   const original=new Uint8Array(await file.arrayBuffer())
@@ -995,9 +555,6 @@ $('testRelay').onclick=()=>run(async()=>{
   notice('Проверка пройдена. Тестовый JPG ('+Math.round(file.size/1024)+' КБ) загружен и скачан из Figma.')
 })
 $('erase').onclick=()=>run(()=>storeKeys(true))
-$('ozonClear').onclick=()=>{delete nextKeys.client;delete nextKeys.apiKey;$('client').value=$('apiKey').value='';placeholders()}
-$('wbClear').onclick=()=>{delete nextKeys.token;delete nextKeys.wbType;$('token').value='';placeholders()}
-for(const type of ['personal','basic']) $(type).onclick=()=>{chooseToken(type);notice()}
 for(const p of ['ozon','wb']){
   $(p).onchange=draw
   $(p==='ozon'?'offer':'nm').oninput=()=>{$(p).checked=true;draw()}

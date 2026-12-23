@@ -12,11 +12,8 @@
   "ui": "ui.html",
   "networkAccess": {
     "allowedDomains": [
-      "https://api-seller.ozon.ru",
-      "https://content-api.wildberries.ru",
-      "https://prism-figma.vercel.app",
-      "https://ecymyxemqbzyyryhtupl.supabase.co"
+      "https://prism-figma-arsenysmorodin.msk1.amvera.tech"
     ],
-    "reasoning": "Ключи передаются только соответствующим API Ozon и WB. Для временных ссылок Vercel получает размер файла, Supabase получает JPG после подтверждения."
+    "reasoning": "Передача выбранных JPG и параметров задания в кабинет PRISM на Amvera."
   }
 }

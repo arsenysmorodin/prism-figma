@@ -3,9 +3,7 @@ import {Script} from 'node:vm'
 import {deflateRawSync,crc32} from 'node:zlib'
 
 // The plugin is a self-contained classic Figma bundle. No remote scripts.
-const modules=await Promise.all(['errors','marketplaces','workflow'].map(async name=>
-  (await readFile('src/'+name+'.mjs','utf8')).replace(/^import .*$/gm,'').replace(/^export /gm,'')))
-const html=(await readFile('src/ui.html','utf8')).replace('/* INLINE_MODULES */',()=>modules.join('\n'))
+const html=await readFile('src/ui.html','utf8')
 new Script(html.split('<script>')[1].split('</script>')[0])
 await writeFile('figma/ui.html',html)
 await mkdir('public',{recursive:true})

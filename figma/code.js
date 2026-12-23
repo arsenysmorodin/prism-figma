@@ -1,6 +1,6 @@
 figma.showUI(__html__, { width: 444, height: 654, themeColors: true })
 var revision = 0
-var tokenKey = 'prism-marketplaces-v1'
+var tokenKey = 'prism-company-prism-figma-arsenysmorodin.msk1.amvera.tech'
 function post(message) { figma.ui.postMessage(message) }
 
 function selected() {
